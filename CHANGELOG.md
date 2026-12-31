@@ -4,6 +4,16 @@ Todas as mudanças relevantes do NexoPlay são registradas aqui,
 no formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e as versões seguem [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Adicionado
+
+- Etapa 2 iniciada: base Tauri multiplataforma (Linux/Nobara e outras
+  distros, macOS e Windows) na branch `feat/tauri-base` — núcleo Rust
+  `nexoplay-core` com as cinco fontes portadas, casca Tauri com os
+  mesmos comandos da API v0.1.0, interface com ponte Tauri/HTTP e CI
+  nos três sistemas, com testes unitários e de integração.
+
 ## [0.1.0] - 2026-12-31
 
 Primeira versão pública, para teste.
