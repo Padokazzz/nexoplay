@@ -1,0 +1,357 @@
+"use strict";
+/* NexoPlay — interface de console.
+   Navegação por mouse, toque, teclado (setas/WASD, Enter, Esc, Q/E)
+   e controle (Gamepad API: direcional, A, B, LB/RB). */
+
+const state = {
+  games: [],
+  summary: null,
+  config: null,
+  filter: "all",
+  search: "",
+  section: "inicio",
+  detailGame: null,
+};
+
+const $ = (selector) => document.querySelector(selector);
+
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, 3600);
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  return response.json();
+}
+
+function coverHtml(game) {
+  if (game.cover) {
+    return `<div class="cover"><img src="${game.cover}" alt="" loading="lazy"
+      onerror="this.parentElement.textContent='${game.title.charAt(0)}'"></div>`;
+  }
+  return `<div class="cover">${game.title.charAt(0)}</div>`;
+}
+
+function gameCard(game) {
+  const button = document.createElement("button");
+  button.className = "game-card focusable";
+  button.innerHTML = `
+    ${coverHtml(game)}
+    <div class="card-body">
+      <div class="card-title">${game.title}</div>
+      <div class="card-meta">
+        <span class="badge ${game.installed ? "installed" : ""}">
+          ${game.installed ? "Instalado" : "Não instalado"}</span>
+        ${game.platform || game.source_label}
+      </div>
+    </div>`;
+  button.addEventListener("click", () => openDetail(game));
+  return button;
+}
+
+function renderHome() {
+  const installed = state.games.filter((g) => g.installed);
+  const recent = [...state.games].sort(
+    (a, b) => (b.last_played || 0) - (a.last_played || 0)
+  );
+  const continueGames = (recent.some((g) => g.last_played)
+    ? recent.filter((g) => g.last_played)
+    : installed).slice(0, 8);
+
+  const continueRow = $("#continue-row");
+  continueRow.innerHTML = "";
+  continueGames.forEach((g) => continueRow.appendChild(gameCard(g)));
+
+  const sourcesRow = $("#sources-row");
+  sourcesRow.innerHTML = "";
+  state.summary.sources.forEach((source) => {
+    const card = document.createElement("button");
+    card.className = "source-card focusable";
+    card.innerHTML = `
+      <div class="count">${source.total}</div>
+      <div class="label">${source.label}</div>
+      <div class="installed">${source.installed} instalados</div>`;
+    card.addEventListener("click", () => {
+      state.filter = source.source;
+      showSection("biblioteca");
+      renderLibrary();
+    });
+    sourcesRow.appendChild(card);
+  });
+
+  const homeGrid = $("#home-grid");
+  homeGrid.innerHTML = "";
+  state.games.slice(0, 12).forEach((g) => homeGrid.appendChild(gameCard(g)));
+}
+
+function renderFilters() {
+  const filters = $("#filters");
+  filters.innerHTML = "";
+  const options = [
+    ["all", "Todos"],
+    ["installed", "Instalados"],
+    ...state.summary.sources.map((s) => [s.source, s.label.split(" ·")[0]]),
+  ];
+  options.forEach(([value, label]) => {
+    const chip = document.createElement("button");
+    chip.className = "chip focusable" + (state.filter === value ? " active" : "");
+    chip.textContent = label;
+    chip.addEventListener("click", () => {
+      state.filter = value;
+      renderLibrary();
+    });
+    filters.appendChild(chip);
+  });
+}
+
+function renderLibrary() {
+  renderFilters();
+  const grid = $("#library-grid");
+  grid.innerHTML = "";
+  const term = state.search.trim().toLowerCase();
+  const visible = state.games.filter((game) => {
+    if (state.filter === "installed" && !game.installed) return false;
+    if (!["all", "installed"].includes(state.filter) && game.source !== state.filter) return false;
+    return !term || game.title.toLowerCase().includes(term);
+  });
+  visible.forEach((g) => grid.appendChild(gameCard(g)));
+  $("#library-empty").hidden = visible.length > 0;
+}
+
+const ACCOUNT_INFO = [
+  ["steam", "Steam", "Instalados vêm dos arquivos locais. Para navegar pela biblioteca completa sem instalar, informe seu SteamID e uma chave da API Web da Steam. Jogos abrem pela própria Steam."],
+  ["heroic", "Heroic · Epic/GOG", "Lê a biblioteca local do Heroic, incluindo jogos não instalados."],
+  ["lutris", "Lutris · Ubisoft e outros", "Lê o banco local do Lutris; sincronize a Ubisoft Connect dentro dele."],
+  ["hydra", "Hydra", "Lê os dados locais do Hydra de forma tolerante (ele não tem API oficial)."],
+  ["roms", "ROMs · EmuDeck", "Pastas de ROMs/ISOs por console, no padrão do EmuDeck. Configure em Ajustes."],
+];
+
+function renderAccounts() {
+  const container = $("#accounts");
+  container.innerHTML = "";
+  ACCOUNT_INFO.forEach(([source, label, text]) => {
+    const info = state.summary.sources.find((s) => s.source === source);
+    const card = document.createElement("div");
+    card.className = "account-card";
+    let extra = "";
+    if (source === "steam") {
+      extra = `
+        <label>SteamID (64 bits)
+          <input id="steam-id" class="focusable" value="${state.config.steam_id || ""}" placeholder="7656119...">
+        </label>
+        <label>Chave da API Web da Steam
+          <input id="steam-key" class="focusable" type="password" value="${state.config.steam_api_key || ""}" placeholder="opcional">
+        </label>
+        <button id="steam-save" class="primary focusable">Salvar e sincronizar</button>`;
+    }
+    card.innerHTML = `
+      <h3>${label}</h3>
+      <p>${text}</p>
+      <p><strong>${info ? info.total : 0}</strong> jogos ·
+         <strong>${info ? info.installed : 0}</strong> instalados</p>
+      ${extra}`;
+    container.appendChild(card);
+  });
+  const save = $("#steam-save");
+  if (save) {
+    save.addEventListener("click", async () => {
+      await saveConfig({
+        steam_id: $("#steam-id").value.trim(),
+        steam_api_key: $("#steam-key").value.trim(),
+      });
+      toast("Conta Steam salva e biblioteca sincronizada.");
+    });
+  }
+}
+
+function renderSettings() {
+  $("#rom-dirs").value = (state.config.rom_dirs || []).join("\n");
+  $("#emulators").value = JSON.stringify(state.config.emulator_commands || {}, null, 2);
+  $("#demo-mode").checked = Boolean(state.config.demo_mode);
+}
+
+function renderAll() {
+  $("#demo-banner").hidden = !state.summary.demo;
+  $("#library-count").textContent =
+    `${state.summary.total} jogos · ${state.summary.installed} instalados`;
+  renderHome();
+  renderLibrary();
+  renderAccounts();
+  renderSettings();
+}
+
+async function loadAll() {
+  const [data, config] = await Promise.all([api("/api/games"), api("/api/config")]);
+  state.games = data.games;
+  state.summary = data.summary;
+  state.config = config;
+  renderAll();
+}
+
+async function saveConfig(values) {
+  await api("/api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  await loadAll();
+}
+
+function showSection(name) {
+  state.section = name;
+  document.querySelectorAll(".section").forEach((el) => {
+    el.classList.toggle("active", el.id === `section-${name}`);
+  });
+  document.querySelectorAll(".menu-item").forEach((el) => {
+    el.classList.toggle("active", el.dataset.section === name);
+  });
+}
+
+function openDetail(game) {
+  state.detailGame = game;
+  $("#detail-cover").innerHTML = coverHtml(game);
+  $("#detail-source").textContent = game.source_label;
+  $("#detail-title").textContent = game.title;
+  const hours = game.playtime_minutes
+    ? ` · ${Math.round(game.playtime_minutes / 60)} h jogadas` : "";
+  $("#detail-meta").textContent =
+    `${game.platform || ""} · ${game.installed ? "Instalado" : "Não instalado"}${hours}`;
+  $("#detail-command").textContent = game.launch_preview;
+  $("#detail-play").textContent = game.installed ? "Jogar" : "Abrir no lançador";
+  $("#detail").hidden = false;
+  $("#detail-play").focus();
+}
+
+function closeDetail() {
+  $("#detail").hidden = true;
+  state.detailGame = null;
+}
+
+async function playDetail() {
+  if (!state.detailGame) return;
+  const result = await api("/api/launch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: state.detailGame.id }),
+  });
+  toast(result.message);
+  if (result.ok) closeDetail();
+}
+
+/* Navegação espacial simples: setas movem o foco pelo elemento
+   visível mais próximo na direção pedida. */
+function focusables() {
+  const root = $("#detail").hidden ? document : $("#detail");
+  return [...root.querySelectorAll(".focusable, button, input, textarea")]
+    .filter((el) => el.offsetParent !== null && !el.disabled);
+}
+
+function moveFocus(dx, dy) {
+  const items = focusables();
+  if (!items.length) return;
+  const current = document.activeElement;
+  if (!items.includes(current)) { items[0].focus(); return; }
+  const rect = current.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+  items.forEach((el) => {
+    if (el === current) return;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2 - cx;
+    const ey = r.top + r.height / 2 - cy;
+    if (dx && Math.sign(ex) !== dx) return;
+    if (dy && Math.sign(ey) !== dy) return;
+    const score = Math.abs(dx ? ex : ey) + Math.abs(dx ? ey : ex) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  });
+  if (best) {
+    best.focus();
+    best.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+const SECTIONS = ["inicio", "biblioteca", "contas", "ajustes"];
+function cycleSection(step) {
+  const index = SECTIONS.indexOf(state.section);
+  showSection(SECTIONS[(index + step + SECTIONS.length) % SECTIONS.length]);
+}
+
+document.addEventListener("keydown", (event) => {
+  const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+  const key = event.key.toLowerCase();
+  if (key === "escape") { closeDetail(); return; }
+  if (typing) return;
+  const moves = {
+    arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0],
+    arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
+  };
+  if (moves[key]) { event.preventDefault(); moveFocus(...moves[key]); }
+  else if (key === "q") cycleSection(-1);
+  else if (key === "e") cycleSection(1);
+});
+
+/* Controle: direcional move, A confirma, B volta, LB/RB troca de área. */
+let padState = {};
+setInterval(() => {
+  const pad = navigator.getGamepads && [...navigator.getGamepads()].find(Boolean);
+  if (!pad) return;
+  const pressed = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
+  const edge = (name, down, action) => {
+    if (down && !padState[name]) action();
+    padState[name] = down;
+  };
+  edge("left", pressed(14) || pad.axes[0] < -0.6, () => moveFocus(-1, 0));
+  edge("right", pressed(15) || pad.axes[0] > 0.6, () => moveFocus(1, 0));
+  edge("up", pressed(12) || pad.axes[1] < -0.6, () => moveFocus(0, -1));
+  edge("down", pressed(13) || pad.axes[1] > 0.6, () => moveFocus(0, 1));
+  edge("a", pressed(0), () => document.activeElement.click());
+  edge("b", pressed(1), closeDetail);
+  edge("lb", pressed(4), () => cycleSection(-1));
+  edge("rb", pressed(5), () => cycleSection(1));
+}, 90);
+
+document.querySelectorAll(".menu-item").forEach((item) => {
+  item.addEventListener("click", () => showSection(item.dataset.section));
+});
+$("#search").addEventListener("input", (event) => {
+  state.search = event.target.value;
+  renderLibrary();
+});
+$("#detail-play").addEventListener("click", playDetail);
+$("#detail-close").addEventListener("click", closeDetail);
+$("#detail").addEventListener("click", (event) => {
+  if (event.target.id === "detail") closeDetail();
+});
+$("#sync").addEventListener("click", async () => {
+  await api("/api/refresh", { method: "POST" });
+  await loadAll();
+  toast("Fontes sincronizadas.");
+});
+$("#settings").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  let emulators;
+  try {
+    emulators = JSON.parse($("#emulators").value);
+  } catch {
+    toast("JSON de emuladores inválido, nada foi salvo.");
+    return;
+  }
+  await saveConfig({
+    rom_dirs: $("#rom-dirs").value.split("\n").map((s) => s.trim()).filter(Boolean),
+    emulator_commands: emulators,
+    demo_mode: $("#demo-mode").checked,
+  });
+  toast("Ajustes salvos.");
+});
+
+loadAll().then(() => {
+  const first = document.querySelector("#continue-row .game-card")
+    || document.querySelector(".menu-item");
+  if (first) first.focus();
+});
