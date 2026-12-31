@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=NexoPlay
+Comment=Central de jogos Linux estilo console
+Exec=__BIN__ --kiosk
+Icon=applications-games
+Terminal=false
+Categories=Game;
+Keywords=steam;heroic;lutris;hydra;roms;console;launcher;
