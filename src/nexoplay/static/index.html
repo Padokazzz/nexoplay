@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NexoPlay</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="logo">NEXO<span>PLAY</span></div>
+    <nav id="menu">
+      <button class="menu-item focusable active" data-section="inicio">Início</button>
+      <button class="menu-item focusable" data-section="biblioteca">Biblioteca</button>
+      <button class="menu-item focusable" data-section="contas">Contas</button>
+      <button class="menu-item focusable" data-section="ajustes">Ajustes</button>
+    </nav>
+    <div class="sidebar-foot">
+      <div id="library-count">—</div>
+      <div class="hint">Setas / controle para navegar<br>Enter / A para abrir · Esc / B para voltar</div>
+    </div>
+  </aside>
+
+  <main id="content">
+    <div id="demo-banner" hidden>
+      Biblioteca de demonstração — conecte suas contas em <strong>Contas</strong>
+      para ver seus jogos de verdade.
+    </div>
+
+    <!-- INÍCIO: três áreas, nada além disso -->
+    <section id="section-inicio" class="section active">
+      <h1 class="section-title">Início</h1>
+
+      <h2 class="area-title">Continuar jogando</h2>
+      <div id="continue-row" class="game-row"></div>
+
+      <h2 class="area-title">Suas fontes</h2>
+      <div id="sources-row" class="sources-row"></div>
+
+      <h2 class="area-title">Todos os jogos</h2>
+      <div id="home-grid" class="game-grid"></div>
+    </section>
+
+    <!-- BIBLIOTECA -->
+    <section id="section-biblioteca" class="section">
+      <h1 class="section-title">Biblioteca</h1>
+      <div class="toolbar">
+        <input id="search" class="focusable" type="search" placeholder="Buscar jogo...">
+        <div id="filters" class="filters"></div>
+      </div>
+      <div id="library-grid" class="game-grid"></div>
+      <p id="library-empty" class="empty" hidden>Nenhum jogo com esse filtro.</p>
+    </section>
+
+    <!-- CONTAS -->
+    <section id="section-contas" class="section">
+      <h1 class="section-title">Contas</h1>
+      <p class="section-sub">Cada fonte lê os dados locais do seu lançador.
+      Nada sai desta máquina, exceto a consulta opcional à API da Steam.</p>
+      <div id="accounts" class="accounts"></div>
+      <button id="sync" class="primary focusable">Sincronizar todas as fontes</button>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="section-ajustes" class="section">
+      <h1 class="section-title">Ajustes</h1>
+      <form id="settings" class="settings">
+        <label>Pastas de ROMs (uma por linha)
+          <textarea id="rom-dirs" class="focusable" rows="3"></textarea>
+        </label>
+        <label>Comandos de emulador por console (JSON, use {rom})
+          <textarea id="emulators" class="focusable" rows="6"></textarea>
+        </label>
+        <label class="check">
+          <input id="demo-mode" class="focusable" type="checkbox">
+          Modo de demonstração
+        </label>
+        <button type="submit" class="primary focusable">Salvar ajustes</button>
+      </form>
+    </section>
+  </main>
+</div>
+
+<div id="detail" hidden>
+  <div class="detail-card">
+    <div id="detail-cover" class="detail-cover"></div>
+    <div class="detail-body">
+      <div id="detail-source" class="detail-source"></div>
+      <h2 id="detail-title"></h2>
+      <div id="detail-meta" class="detail-meta"></div>
+      <code id="detail-command"></code>
+      <div class="detail-actions">
+        <button id="detail-play" class="primary focusable">Jogar</button>
+        <button id="detail-close" class="focusable">Voltar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
