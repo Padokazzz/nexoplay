@@ -1,0 +1,210 @@
+<div align="center">
+
+# 🎮 NexoPlay
+
+**Uma central de jogos Linux estilo console.**
+
+Navegue por Steam, Epic/GOG (Heroic), Ubisoft (Lutris), Hydra e suas ROMs
+em uma interface única, simples e navegável só pelo controle —
+sem precisar instalar os jogos para vê-los, e abrindo cada um pelo
+lançador de origem. Jogos Steam abrem pela própria Steam, com Proton,
+overlay e Steam Input intactos.
+
+[![CI](https://github.com/Padokazzz/nexoplay/actions/workflows/ci.yml/badge.svg)](https://github.com/Padokazzz/nexoplay/actions/workflows/ci.yml)
+[![Licença: MIT](https://img.shields.io/badge/licença-MIT-red.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Sem dependências](https://img.shields.io/badge/dependências-nenhuma-brightgreen.svg)](#por-que-ele-é-leve)
+
+</div>
+
+![Tela inicial do NexoPlay: Continuar jogando e Suas fontes](docs/images/home.svg)
+
+![Biblioteca do NexoPlay: busca, filtros por fonte e grade de jogos](docs/images/biblioteca.svg)
+
+> Imagens da interface com a biblioteca de demonstração, geradas por
+> `scripts/make_readme_images.py` a partir das cores e da estrutura reais
+> do app.
+
+---
+
+## Por que o NexoPlay existe
+
+Quem joga no Linux como console — PC ligado na TV, controle na mão —
+acaba pulando entre Steam, Heroic, Lutris, Hydra e pastas de ROM para
+achar um jogo. O NexoPlay substitui essa **navegação**: uma home simples,
+com áreas bem definidas, que mostra tudo o que você tem, instalado ou não.
+
+Ele **não** substitui os lançadores. Ao apertar "Jogar", quem abre o jogo
+é a Steam, o Heroic, o Lutris, o Hydra ou o emulador — cada um com suas
+configurações, saves e compatibilidade já resolvidos.
+
+## Recursos
+
+- **Home simples, áreas definidas** — *Continuar jogando*, *Suas fontes* e
+  *Todos os jogos*. Nada de tela bagunçada.
+- **Biblioteca unificada** com busca e filtros por fonte e por instalado.
+- **Navegue sem instalar** — jogos não instalados aparecem na grade;
+  a instalação continua sendo feita pelo lançador de origem.
+- **Controle de verdade** — direcional/analógico, A confirma, B volta,
+  LB/RB troca de área. Teclado (setas/WASD, Enter, Esc, Q/E), mouse e
+  toque também funcionam.
+- **Contas individuais** — cada usuário configura as próprias contas e
+  pastas. Nenhuma credencial fica no código; tudo é local.
+- **Leve** — somente a biblioteca padrão do Python. Sem Electron, sem
+  `node_modules`, sem serviço em segundo plano.
+- **Modo de demonstração** — sem nenhuma conta configurada, ele abre com
+  uma biblioteca de exemplo rotulada, para testar a navegação na hora.
+
+## Fontes suportadas
+
+| Fonte | O que é lido | Como o jogo abre |
+|---|---|---|
+| **Steam** | Instalados dos arquivos locais; biblioteca completa opcional via API Web (SteamID + chave do próprio usuário) | `steam -applaunch <appid>` |
+| **Heroic** (Epic/GOG/Amazon) | Biblioteca local em cache, incluindo não instalados | `heroic://launch` |
+| **Lutris** (Ubisoft Connect e outros) | Banco SQLite local, somente leitura | `lutris:rungame/<slug>` |
+| **Hydra** | Dados locais, de forma tolerante a formato* | `hydra --launch <id>` |
+| **ROMs/ISOs** (EmuDeck) | Pastas por console (`ps2`, `gc`, `snes`...) | Emulador configurável por console |
+
+\* O Hydra não publica uma API oficial para lançadores de terceiros.
+A integração lê os dados locais dele; se o formato interno mudar, só essa
+fonte pode precisar de ajuste — as demais não são afetadas.
+
+## Instalação
+
+Pré-requisito: **Python 3.10 ou mais novo** (já vem na maioria das
+distribuições Linux).
+
+### Pelo release (recomendado)
+
+1. Baixe `nexoplay-<versão>.tar.gz` na página de
+   [Releases](https://github.com/Padokazzz/nexoplay/releases).
+2. Extraia e instale para o seu usuário (sem sudo):
+
+```bash
+tar -xzf nexoplay-*.tar.gz
+cd nexoplay-*
+./install.sh
+```
+
+3. Abra pelo menu de aplicativos ou rode:
+
+```bash
+nexoplay --kiosk
+```
+
+### Pelo código-fonte
+
+```bash
+git clone https://github.com/Padokazzz/nexoplay.git
+cd nexoplay
+./install.sh
+```
+
+### Executável único
+
+O release também traz `nexoplay.pyz`, um único arquivo executável:
+
+```bash
+chmod +x nexoplay.pyz
+./nexoplay.pyz --kiosk
+```
+
+### Dentro da Steam (modo console)
+
+Para abrir a central pelo controle, direto do Big Picture:
+**Jogos → Adicionar um jogo não-Steam** e aponte para
+`~/.local/bin/nexoplay` com o argumento `--kiosk`.
+A partir daí, o NexoPlay é a sua tela inicial — e os jogos Steam
+continuam abrindo pela Steam.
+
+## Primeiro uso
+
+1. Abra o NexoPlay. Sem contas configuradas, ele mostra a biblioteca
+   de **demonstração**.
+2. Vá em **Contas** e confira cada fonte. Heroic, Lutris, Hydra e ROMs
+   são detectados pelos dados locais, sem login.
+3. Para ver a **biblioteca completa da Steam** (incluindo não instalados),
+   informe seu SteamID e uma chave da
+   [API Web da Steam](https://steamcommunity.com/dev/apikey) em Contas.
+   Sem isso, só os instalados aparecem — o que já é suficiente para jogar.
+4. Em **Ajustes**, aponte suas pastas de ROMs e os comandos de emulador
+   por console, se fugirem do padrão do EmuDeck.
+5. Clique em **Sincronizar todas as fontes**. Pronto.
+
+A configuração fica em `~/.config/nexoplay/config.json` (permissão `600`).
+A chave da Steam nunca é exibida de volta pela interface.
+
+## Uso
+
+```bash
+nexoplay              # abre no navegador padrão
+nexoplay --kiosk      # tela cheia, para TV/console
+nexoplay --demo       # força a biblioteca de demonstração
+nexoplay --no-browser # só o servidor local (testes, SSH)
+nexoplay --port 9000  # porta local (padrão: 8971)
+```
+
+O servidor escuta **somente em `127.0.0.1`**. A interface envia apenas o
+id do jogo ao abrir; o comando executado é montado no servidor a partir
+dos dados locais da fonte — nenhum comando vindo da rede é executado.
+
+## Por que ele é leve
+
+- Zero dependências de runtime: só a biblioteca padrão do Python.
+- Sem build de front-end: HTML, CSS e JavaScript puros, servidos localmente.
+- Sem banco de dados próprio: lê os dados que os lançadores já mantêm.
+- Roda bem em hardware modesto (testado em um i7-3770 com RX 580, e pensado
+  para muito menos que isso).
+
+## Arquitetura
+
+```
+src/nexoplay/
+├── models.py      modelo único de jogo
+├── config.py      configuração por usuário (lista branca, chave mascarada)
+├── sources/       uma fonte por lançador, isoladas entre si
+│   ├── steam.py   ├── heroic.py   ├── lutris.py
+│   ├── hydra.py   └── roms.py
+├── library.py     agrega as fontes, tolera falha individual
+├── launcher.py    abre pelo id, comando montado no servidor
+├── server.py      API local em 127.0.0.1
+├── app.py         ponto de entrada (kiosk, demo, porta)
+└── static/        interface de console (HTML/CSS/JS puros)
+```
+
+Cada fonte é um módulo independente com uma única função,
+`discover(config) -> list[Game]`. Adicionar um lançador novo é escrever
+um módulo desses e registrá-lo em `sources/__init__.py` — contribuições
+são bem-vindas, veja [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Desenvolvimento
+
+```bash
+git clone https://github.com/Padokazzz/nexoplay.git
+cd nexoplay
+python3 -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m nexoplay --demo
+```
+
+O fluxo é por branches curtas (`feat/...`, `fix/...`, `docs/...`) com
+commits no padrão [Conventional Commits](https://www.conventionalcommits.org/pt-br/)
+e merge para `main`. Releases são gerados por
+`scripts/build_release.sh` e publicados pela workflow de release.
+
+## Roadmap
+
+- [ ] Capas locais para ROMs e jogos sem arte
+- [ ] Registro automático de jogos não-Steam na Steam
+- [ ] Temas e grade configurável
+- [ ] Novas fontes: GOG Galaxy (via Heroic), itch.io, Flatpak
+- [ ] Pacotes `.deb`/`.rpm` e AUR
+
+## Licença
+
+[MIT](LICENSE) — use, modifique e distribua livremente.
+
+---
+
+<div align="center">
+Feito para quem quer sentar no sofá, pegar o controle e só jogar.
+</div>
