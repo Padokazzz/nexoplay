@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["crates/nexoplay-core", "src-tauri"]
+# O núcleo compila e testa em qualquer sistema; o app Tauri exige as
+# bibliotecas gráficas de cada plataforma (ver CI multiplataforma).
+default-members = ["crates/nexoplay-core"]
