@@ -51,6 +51,59 @@ pub fn library_roots(steam_root: &Path) -> Vec<PathBuf> {
     roots
 }
 
+/// AppIDs conhecidos de ferramentas da Steam (Proton em todas as
+/// variantes, runtimes e redistribuíveis). Elas são instaladas como
+/// se fossem jogos, mas não são jogos: ficam fora da biblioteca,
+/// salvo se o usuário selecionar mostrar ferramentas nos ajustes.
+const STEAM_TOOL_APPIDS: [&str; 18] = [
+    "228980",  // Steamworks Common Redistributables
+    "858280",  // Proton 3.7
+    "930400",  // Proton 3.16
+    "1054830", // Proton 4.2
+    "1113280", // Proton 4.11
+    "1245040", // Proton 5.0
+    "1420170", // Proton 5.13
+    "1493710", // Proton Experimental
+    "1580130", // Proton 6.3
+    "1887720", // Proton 7.0
+    "2180100", // Proton Hotfix
+    "2348590", // Proton 8.0
+    "2805730", // Proton 9.0
+    "1070560", // Steam Linux Runtime 1.0 (scout)
+    "1391110", // Steam Linux Runtime 2.0 (soldier)
+    "1628350", // Steam Linux Runtime 3.0 (sniper)
+    "1161040", // Proton BattlEye Runtime
+    "1826330", // Proton EasyAntiCheat Runtime
+];
+
+/// É uma ferramenta da Steam (Proton, runtime, Steamworks...),
+/// pelo appid conhecido ou pelo título? O título cobre variantes
+/// futuras (ex.: "Proton 10.0") sem precisar atualizar a lista.
+pub fn is_steam_tool(appid: &str, title: &str) -> bool {
+    if STEAM_TOOL_APPIDS.contains(&appid) {
+        return true;
+    }
+    let title = title.trim().to_lowercase();
+    title == "proton"
+        || title.starts_with("proton ")
+        || title.starts_with("proton-")
+        || title.contains("steam linux runtime")
+        || title.contains("steam runtime")
+        || title.contains("steamworks")
+}
+
+/// Remove as ferramentas da lista, salvo se `show_tools` estiver
+/// selecionado nos ajustes.
+pub fn retain_visible(games: &mut Vec<Game>, show_tools: bool) {
+    if show_tools {
+        return;
+    }
+    games.retain(|game| {
+        let appid = game.id.strip_prefix("steam:").unwrap_or("");
+        !is_steam_tool(appid, &game.title)
+    });
+}
+
 fn cover_url(appid: &str) -> String {
     format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg")
 }
@@ -170,12 +223,15 @@ pub fn merge(owned: BTreeMap<String, Game>, installed: BTreeMap<String, Game>) -
     games
 }
 
-/// Descoberta local (sem rede): só os instalados.
+/// Descoberta local (sem rede): só os instalados, sem as
+/// ferramentas da Steam (salvo se selecionado nos ajustes).
 pub fn discover(config: &Config) -> Vec<Game> {
-    merge(
+    let mut games = merge(
         BTreeMap::new(),
         installed_games(&config.expand(&config.steam_path)),
-    )
+    );
+    retain_visible(&mut games, config.show_steam_tools);
+    games
 }
 
 #[cfg(test)]
@@ -212,6 +268,45 @@ mod tests {
         let games = merge(owned, installed);
         assert_eq!(games.len(), 1);
         assert!(games[0].installed);
+    }
+
+    #[test]
+    fn ferramentas_steam_reconhecidas_por_id_e_titulo() {
+        for (appid, title) in [
+            ("2348590", "Proton 8.0"),
+            ("1493710", "Proton Experimental"),
+            ("9999999", "Proton 10.0"),
+            ("9999998", "Proton Hotfix"),
+            ("1628350", "Steam Linux Runtime 3.0 (sniper)"),
+            ("9999997", "Steam Runtime"),
+            ("228980", "Steamworks Common Redistributables"),
+            ("9999996", "Steamworks Common Redistributables"),
+        ] {
+            assert!(is_steam_tool(appid, title), "{title}");
+        }
+        for (appid, title) in [
+            ("440", "Team Fortress 2"),
+            ("1245620", "ELDEN RING"),
+            ("9999995", "Protonic Adventure"),
+        ] {
+            assert!(!is_steam_tool(appid, title), "{title}");
+        }
+    }
+
+    #[test]
+    fn ferramentas_fora_da_biblioteca_salvo_se_selecionado() {
+        let mut games = vec![
+            steam_game("440", "Team Fortress 2", true),
+            steam_game("2348590", "Proton 8.0", true),
+            steam_game("228980", "Steamworks Common Redistributables", true),
+        ];
+        retain_visible(&mut games, false);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].title, "Team Fortress 2");
+
+        let mut games = vec![steam_game("2348590", "Proton 8.0", true)];
+        retain_visible(&mut games, true);
+        assert_eq!(games.len(), 1, "selecionado nos ajustes: aparece");
     }
 
     #[test]

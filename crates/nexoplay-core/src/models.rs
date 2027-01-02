@@ -31,6 +31,10 @@ pub struct Game {
     pub source: String,
     pub installed: bool,
     pub cover: String,
+    /// Capa local no disco (ROMs). Nunca serializada: a interface
+    /// pede a imagem pelo `id` e recebe uma data URI do núcleo.
+    #[serde(skip)]
+    pub cover_path: String,
     pub launch_command: Vec<String>,
     pub playtime_minutes: i64,
     pub last_played: i64,
@@ -45,6 +49,7 @@ impl Game {
             source: source.to_string(),
             installed: false,
             cover: String::new(),
+            cover_path: String::new(),
             launch_command: Vec::new(),
             playtime_minutes: 0,
             last_played: 0,
@@ -59,6 +64,10 @@ impl Game {
             map.insert(
                 "source_label".to_string(),
                 serde_json::Value::String(source_label(&self.source).to_string()),
+            );
+            map.insert(
+                "has_local_cover".to_string(),
+                serde_json::Value::Bool(!self.cover_path.is_empty()),
             );
             map.insert(
                 "launch_preview".to_string(),

@@ -5,9 +5,10 @@
 //! O comando do emulador é configurável por console nas Ajustes,
 //! com o marcador `{rom}` substituído pelo caminho do arquivo.
 
-use crate::config::Config;
+use crate::config::{home_dir, Config};
+use crate::covers::{index_for_console, CoverIndex};
 use crate::models::{sort_by_title, Game};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 const EXTENSIONS: [&str; 30] = [
@@ -95,6 +96,12 @@ fn collect_files(root: &Path, out: &mut Vec<PathBuf>) {
 pub fn discover(config: &Config) -> Vec<Game> {
     let mut games = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
+    // Índice de capas locais por (pasta de ROMs, console), montado
+    // uma vez por console: mídia do EmuDeck/ES-DE, pastas ao lado
+    // das ROMs, Pegasus, gamelist e grade da Steam.
+    let home = home_dir();
+    let steam_root = config.expand(&config.steam_path);
+    let mut cover_indexes: HashMap<(PathBuf, String), CoverIndex> = HashMap::new();
     for directory in &config.rom_dirs {
         let root = config.expand(directory);
         if !root.is_dir() {
@@ -148,6 +155,14 @@ pub fn discover(config: &Config) -> Vec<Game> {
             game.installed = true;
             game.launch_command = command;
             game.platform = console_label(&console);
+            let index = cover_indexes
+                .entry((root.clone(), console.clone()))
+                .or_insert_with(|| {
+                    index_for_console(&root, &console, &home, Some(&steam_root))
+                });
+            if let Some(cover) = index.find(&path, &game.title) {
+                game.cover_path = cover.to_string_lossy().to_string();
+            }
             games.push(game);
         }
     }

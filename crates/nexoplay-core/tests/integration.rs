@@ -25,6 +25,13 @@ fn fixture_home(nome: &str) -> PathBuf {
     )
     .unwrap();
 
+    // Ferramenta da Steam instalada junto: não é jogo.
+    std::fs::write(
+        steamapps.join("appmanifest_2348590.acf"),
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"2348590\"\n\t\"name\"\t\t\"Proton 8.0\"\n}",
+    )
+    .unwrap();
+
     // Heroic: biblioteca Epic com um instalado e um não instalado.
     let heroic = root.join("heroic/store_cache");
     std::fs::create_dir_all(&heroic).unwrap();
@@ -63,6 +70,10 @@ fn fixture_home(nome: &str) -> PathBuf {
     std::fs::create_dir_all(&ps2).unwrap();
     std::fs::write(ps2.join("God of War II (USA).iso"), b"iso").unwrap();
     std::fs::write(ps2.join("leia-me.txt"), b"ignorar").unwrap();
+    // Capa local da ROM, na mídia ao lado das ROMs.
+    let covers = root.join("roms/ps2/media/covers");
+    std::fs::create_dir_all(&covers).unwrap();
+    std::fs::write(covers.join("God of War II.png"), b"\x89PNG-capa").unwrap();
 
     root
 }
@@ -108,9 +119,38 @@ fn biblioteca_unifica_as_cinco_fontes() {
     assert_eq!(rom.platform, "PlayStation 2");
     assert!(rom.launch_command[0].contains("pcsx2"));
 
+    // Proton fora da biblioteca por padrão.
+    assert!(library.by_id("steam:2348590").is_none(), "ferramenta oculta");
+
+    // Capa da ROM encontrada localmente e servida pelo id, sem
+    // expor caminho de arquivo no payload.
+    assert!(!rom.cover_path.is_empty());
+    let payload = library.payload();
+    let rom_json = payload["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["source"] == "roms")
+        .unwrap();
+    assert_eq!(rom_json["has_local_cover"], true);
+    assert!(rom_json.get("cover_path").is_none());
+    let uri = library.cover_data_uri(&rom.id).expect("data URI da capa");
+    assert!(uri.starts_with("data:image/png;base64,"), "{uri}");
+
     let summary = library.summary();
     assert_eq!(summary["total"], 6);
     assert_eq!(summary["sources"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn ferramentas_steam_aparecem_quando_selecionado() {
+    let root = fixture_home("ferramentas");
+    let mut config = config_for(&root);
+    config.show_steam_tools = true;
+    let library = Library::new(config);
+    let proton = library.by_id("steam:2348590").expect("proton visível");
+    assert_eq!(proton.title, "Proton 8.0");
+    assert_eq!(library.games.len(), 7);
 }
 
 #[test]

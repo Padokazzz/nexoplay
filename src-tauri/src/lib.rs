@@ -31,6 +31,14 @@ fn refresh_library(state: tauri::State<'_, AppState>) -> serde_json::Value {
     library.payload()
 }
 
+/// Capa local de um jogo (ROM) como data URI, pedida pelo id.
+/// A interface nunca recebe nem monta caminho de arquivo.
+#[tauri::command]
+fn get_cover(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
+    let library = state.library.lock().unwrap();
+    serde_json::json!({ "cover": library.cover_data_uri(&id) })
+}
+
 /// Abre um jogo pelo id; o comando é o que a fonte montou no núcleo.
 #[tauri::command]
 fn launch_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
@@ -159,6 +167,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_library,
             refresh_library,
+            get_cover,
             launch_game,
             get_config,
             update_config

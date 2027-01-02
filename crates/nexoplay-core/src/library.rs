@@ -38,10 +38,21 @@ impl Library {
         let installed = sources::steam::installed_games(
             &self.config.expand(&self.config.steam_path),
         );
-        let steam_games = sources::steam::merge(owned, installed);
+        let mut steam_games = sources::steam::merge(owned, installed);
+        sources::steam::retain_visible(&mut steam_games, self.config.show_steam_tools);
         self.games.retain(|g| g.source != "steam");
         self.games.extend(steam_games);
         self.is_demo = self.config.demo_mode;
+    }
+
+    /// Capa local de um jogo como data URI, pedida pelo `id`.
+    /// A interface nunca recebe caminho de arquivo.
+    pub fn cover_data_uri(&self, game_id: &str) -> Option<String> {
+        let game = self.by_id(game_id)?;
+        if game.cover_path.is_empty() {
+            return None;
+        }
+        crate::covers::cover_data_uri(std::path::Path::new(&game.cover_path))
     }
 
     pub fn by_id(&self, game_id: &str) -> Option<&Game> {

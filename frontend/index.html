@@ -11,8 +11,7 @@
   <aside id="sidebar">
     <div class="logo">NEXO<span>PLAY</span></div>
     <nav id="menu">
-      <button class="menu-item focusable active" data-section="inicio">Início</button>
-      <button class="menu-item focusable" data-section="biblioteca">Biblioteca</button>
+      <button class="menu-item focusable active" data-section="inicio">Biblioteca</button>
       <button class="menu-item focusable" data-section="contas">Contas</button>
       <button class="menu-item focusable" data-section="ajustes">Ajustes</button>
     </nav>
@@ -28,23 +27,8 @@
       para ver seus jogos de verdade.
     </div>
 
-    <!-- INÍCIO: três áreas, nada além disso -->
+    <!-- INÍCIO = BIBLIOTECA: a grade de jogos é a tela principal -->
     <section id="section-inicio" class="section active">
-      <h1 class="section-title">Início</h1>
-
-      <h2 class="area-title">Continuar jogando</h2>
-      <div id="continue-row" class="game-row"></div>
-
-      <h2 class="area-title">Suas fontes</h2>
-      <div id="sources-row" class="sources-row"></div>
-
-      <h2 class="area-title">Todos os jogos</h2>
-      <div id="home-grid" class="game-grid"></div>
-    </section>
-
-    <!-- BIBLIOTECA -->
-    <section id="section-biblioteca" class="section">
-      <h1 class="section-title">Biblioteca</h1>
       <div class="toolbar">
         <input id="search" class="focusable" type="search" placeholder="Buscar jogo...">
         <div id="filters" class="filters"></div>
@@ -73,6 +57,10 @@
           <textarea id="emulators" class="focusable" rows="6"></textarea>
         </label>
         <label class="check">
+          <input id="show-steam-tools" class="focusable" type="checkbox">
+          Mostrar ferramentas da Steam (Proton, runtimes, Steamworks)
+        </label>
+        <label class="check">
           <input id="demo-mode" class="focusable" type="checkbox">
           Modo de demonstração
         </label>
@@ -89,7 +77,6 @@
       <div id="detail-source" class="detail-source"></div>
       <h2 id="detail-title"></h2>
       <div id="detail-meta" class="detail-meta"></div>
-      <code id="detail-command"></code>
       <div class="detail-actions">
         <button id="detail-play" class="primary focusable">Jogar</button>
         <button id="detail-close" class="focusable">Voltar</button>

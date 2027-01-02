@@ -25,64 +25,86 @@ function toast(message) {
 
 /* api() vem de bridge.js: comandos Tauri no app, HTTP fora dele. */
 
-function coverHtml(game) {
-  if (game.cover) {
-    return `<div class="cover"><img src="${game.cover}" alt="" loading="lazy"
-      onerror="this.parentElement.textContent='${game.title.charAt(0)}'"></div>`;
+/* Capa do jogo: URL remota (Steam/Heroic) direta, ou capa local
+   de ROM pedida ao núcleo pelo id quando o card entra na tela
+   (data URI, sem caminho de arquivo na interface). Sem capa, o
+   card fica limpo, só com a inicial. */
+const localCoverCache = new Map();
+const coverObserver = ("IntersectionObserver" in window)
+  ? new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        coverObserver.unobserve(entry.target);
+        loadLocalCover(entry.target);
+      });
+    }, { rootMargin: "400px" })
+  : null;
+
+async function loadLocalCover(coverEl) {
+  const id = coverEl.dataset.coverId;
+  if (!id) return;
+  if (!localCoverCache.has(id)) {
+    localCoverCache.set(id, api(`/api/cover?id=${encodeURIComponent(id)}`)
+      .then((result) => (result && result.cover) || null)
+      .catch(() => null));
   }
-  return `<div class="cover">${game.title.charAt(0)}</div>`;
+  const cover = await localCoverCache.get(id);
+  if (cover) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = cover;
+    coverEl.textContent = "";
+    coverEl.appendChild(img);
+  }
 }
 
+function coverElement(game) {
+  const cover = document.createElement("div");
+  cover.className = "cover";
+  cover.textContent = game.title.charAt(0);
+  if (game.cover) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = game.cover;
+    img.addEventListener("error", () => img.remove());
+    cover.textContent = "";
+    cover.appendChild(img);
+  } else if (game.has_local_cover) {
+    cover.dataset.coverId = game.id;
+    if (coverObserver) coverObserver.observe(cover);
+    else loadLocalCover(cover);
+  }
+  return cover;
+}
+
+/* Card mínimo: capa grande, título e, discreto, a plataforma.
+   Fonte, instalação e o resto ficam no detalhe. */
 function gameCard(game) {
   const button = document.createElement("button");
-  button.className = "game-card focusable";
-  button.innerHTML = `
-    ${coverHtml(game)}
-    <div class="card-body">
-      <div class="card-title">${game.title}</div>
-      <div class="card-meta">
-        <span class="badge ${game.installed ? "installed" : ""}">
-          ${game.installed ? "Instalado" : "Não instalado"}</span>
-        ${game.platform || game.source_label}
-      </div>
-    </div>`;
+  button.className = "game-card focusable" + (game.installed ? "" : " not-installed");
+  button.appendChild(coverElement(game));
+  const body = document.createElement("div");
+  body.className = "card-body";
+  const title = document.createElement("div");
+  title.className = "card-title";
+  title.textContent = game.title;
+  body.appendChild(title);
+  const platform = game.platform || game.source_label;
+  if (platform) {
+    const meta = document.createElement("div");
+    meta.className = "card-meta";
+    meta.textContent = platform;
+    body.appendChild(meta);
+  }
+  button.appendChild(body);
   button.addEventListener("click", () => openDetail(game));
   return button;
 }
 
+/* A tela de início é a biblioteca: a grade é a tela principal. */
 function renderHome() {
-  const installed = state.games.filter((g) => g.installed);
-  const recent = [...state.games].sort(
-    (a, b) => (b.last_played || 0) - (a.last_played || 0)
-  );
-  const continueGames = (recent.some((g) => g.last_played)
-    ? recent.filter((g) => g.last_played)
-    : installed).slice(0, 8);
-
-  const continueRow = $("#continue-row");
-  continueRow.innerHTML = "";
-  continueGames.forEach((g) => continueRow.appendChild(gameCard(g)));
-
-  const sourcesRow = $("#sources-row");
-  sourcesRow.innerHTML = "";
-  state.summary.sources.forEach((source) => {
-    const card = document.createElement("button");
-    card.className = "source-card focusable";
-    card.innerHTML = `
-      <div class="count">${source.total}</div>
-      <div class="label">${source.label}</div>
-      <div class="installed">${source.installed} instalados</div>`;
-    card.addEventListener("click", () => {
-      state.filter = source.source;
-      showSection("biblioteca");
-      renderLibrary();
-    });
-    sourcesRow.appendChild(card);
-  });
-
-  const homeGrid = $("#home-grid");
-  homeGrid.innerHTML = "";
-  state.games.slice(0, 12).forEach((g) => homeGrid.appendChild(gameCard(g)));
+  renderLibrary();
 }
 
 function renderFilters() {
@@ -169,6 +191,7 @@ function renderSettings() {
   $("#rom-dirs").value = (state.config.rom_dirs || []).join("\n");
   $("#emulators").value = JSON.stringify(state.config.emulator_commands || {}, null, 2);
   $("#demo-mode").checked = Boolean(state.config.demo_mode);
+  $("#show-steam-tools").checked = Boolean(state.config.show_steam_tools);
 }
 
 function renderAll() {
@@ -199,6 +222,7 @@ async function saveConfig(values) {
 }
 
 function showSection(name) {
+  if (name === "biblioteca") name = "inicio"; // início é a biblioteca
   state.section = name;
   document.querySelectorAll(".section").forEach((el) => {
     el.classList.toggle("active", el.id === `section-${name}`);
@@ -210,14 +234,15 @@ function showSection(name) {
 
 function openDetail(game) {
   state.detailGame = game;
-  $("#detail-cover").innerHTML = coverHtml(game);
+  const detailCover = $("#detail-cover");
+  detailCover.innerHTML = "";
+  detailCover.appendChild(coverElement(game));
   $("#detail-source").textContent = game.source_label;
   $("#detail-title").textContent = game.title;
   const hours = game.playtime_minutes
     ? ` · ${Math.round(game.playtime_minutes / 60)} h jogadas` : "";
   $("#detail-meta").textContent =
     `${game.platform || ""} · ${game.installed ? "Instalado" : "Não instalado"}${hours}`;
-  $("#detail-command").textContent = game.launch_preview;
   $("#detail-play").textContent = game.installed ? "Jogar" : "Abrir no lançador";
   $("#detail").hidden = false;
   $("#detail-play").focus();
@@ -273,7 +298,7 @@ function moveFocus(dx, dy) {
   }
 }
 
-const SECTIONS = ["inicio", "biblioteca", "contas", "ajustes"];
+const SECTIONS = ["inicio", "contas", "ajustes"];
 function cycleSection(step) {
   const index = SECTIONS.indexOf(state.section);
   showSection(SECTIONS[(index + step + SECTIONS.length) % SECTIONS.length]);
@@ -381,6 +406,7 @@ $("#settings").addEventListener("submit", async (event) => {
     rom_dirs: $("#rom-dirs").value.split("\n").map((s) => s.trim()).filter(Boolean),
     emulator_commands: emulators,
     demo_mode: $("#demo-mode").checked,
+    show_steam_tools: $("#show-steam-tools").checked,
   });
   toast("Ajustes salvos.");
 });
@@ -391,9 +417,7 @@ function ensureInitialFocus() {
   const items = focusables();
   if (!items.length) return;
   if (!items.includes(document.activeElement)) {
-    const first = document.querySelector("#continue-row .game-card")
-      || document.querySelector("#home-grid .game-card")
-      || items[0];
+    const first = document.querySelector("#library-grid .game-card") || items[0];
     first.focus();
   }
 }

@@ -2,7 +2,7 @@
 /* Testes da ponte interface/núcleo (node --test frontend/). */
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { routeFor, bodyOf } = require("./bridge.js");
+const { routeFor, bodyOf, queryOf } = require("./bridge.js");
 
 test("rotas conhecidas viram comandos Tauri", () => {
   assert.equal(routeFor("/api/games").command, "get_library");
@@ -10,6 +10,15 @@ test("rotas conhecidas viram comandos Tauri", () => {
   assert.equal(routeFor("/api/config").command, "get_config");
   assert.equal(routeFor("/api/config", { method: "POST" }).command, "update_config");
   assert.equal(routeFor("/api/launch", { method: "POST" }).command, "launch_game");
+});
+
+test("capa local é pedida só pelo id do jogo", () => {
+  const route = routeFor("/api/cover?id=roms%3Asnes%3AChrono%20Trigger.sfc");
+  assert.equal(route.command, "get_cover");
+  assert.deepEqual(route.args(null, queryOf("/api/cover?id=roms%3Asnes%3Ax.sfc")), {
+    id: "roms:snes:x.sfc",
+  });
+  assert.deepEqual(route.args(null, queryOf("/api/cover")), { id: "" });
 });
 
 test("rota desconhecida cai para HTTP (null)", () => {

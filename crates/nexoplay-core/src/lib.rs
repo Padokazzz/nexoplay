@@ -8,6 +8,7 @@
 //! overlay e Steam Input). O app Tauri em `src-tauri` é só a casca.
 
 pub mod config;
+pub mod covers;
 pub mod demo;
 pub mod gamepad;
 pub mod launcher;

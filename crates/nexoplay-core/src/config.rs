@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
-pub const EDITABLE_FIELDS: [&str; 9] = [
+pub const EDITABLE_FIELDS: [&str; 10] = [
     "steam_id",
     "steam_api_key",
     "steam_path",
@@ -23,6 +23,7 @@ pub const EDITABLE_FIELDS: [&str; 9] = [
     "rom_dirs",
     "emulator_commands",
     "demo_mode",
+    "show_steam_tools",
 ];
 
 pub fn default_emulators() -> BTreeMap<String, String> {
@@ -218,6 +219,9 @@ pub struct Config {
     pub rom_dirs: Vec<String>,
     pub emulator_commands: BTreeMap<String, String>,
     pub demo_mode: bool,
+    /// Mostrar ferramentas da Steam (Proton, runtimes, Steamworks)
+    /// na biblioteca. Padrão: ocultas, só aparecem se selecionado.
+    pub show_steam_tools: bool,
 }
 
 impl Default for Config {
@@ -232,6 +236,7 @@ impl Default for Config {
             rom_dirs: Vec::new(),
             emulator_commands: default_emulators(),
             demo_mode: false,
+            show_steam_tools: false,
         };
         config.detect_sources(&home_dir());
         config
@@ -364,6 +369,17 @@ mod tests {
         config.update(&serde_json::json!({"steam_id": "123", "campo_inventado": true}));
         assert_eq!(config.steam_id, "123");
         assert!(config.public_json().get("campo_inventado").is_none());
+    }
+
+    #[test]
+    fn ferramentas_steam_ocultas_por_padrao_e_editaveis() {
+        let mut config = Config::default();
+        assert!(!config.show_steam_tools);
+        assert_eq!(config.public_json()["show_steam_tools"], false);
+        config.update(&serde_json::json!({"show_steam_tools": true}));
+        assert!(config.show_steam_tools);
+        config.update(&serde_json::json!({"show_steam_tools": false}));
+        assert!(!config.show_steam_tools);
     }
 
     #[test]

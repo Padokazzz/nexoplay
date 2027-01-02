@@ -9,6 +9,10 @@ const ROUTES = {
   "GET /api/games": { command: "get_library" },
   "POST /api/refresh": { command: "refresh_library" },
   "GET /api/config": { command: "get_config" },
+  "GET /api/cover": {
+    command: "get_cover",
+    args: (body, query) => ({ id: (query && query.get("id")) || "" }),
+  },
   "POST /api/config": {
     command: "update_config",
     args: (body) => ({ values: body || {} }),
@@ -21,7 +25,13 @@ const ROUTES = {
 
 function routeFor(path, options) {
   const method = ((options && options.method) || "GET").toUpperCase();
-  return ROUTES[`${method} ${path}`] || null;
+  const cleanPath = String(path).split("?")[0];
+  return ROUTES[`${method} ${cleanPath}`] || null;
+}
+
+function queryOf(path) {
+  const index = String(path).indexOf("?");
+  return new URLSearchParams(index >= 0 ? String(path).slice(index + 1) : "");
 }
 
 function bodyOf(options) {
@@ -41,12 +51,12 @@ async function api(path, options) {
     window.__TAURI__.core.invoke;
   const route = routeFor(path, options);
   if (invoke && route) {
-    return invoke(route.command, route.args ? route.args(bodyOf(options)) : {});
+    return invoke(route.command, route.args ? route.args(bodyOf(options), queryOf(path)) : {});
   }
   const response = await fetch(path, options);
   return response.json();
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { ROUTES, routeFor, bodyOf };
+  module.exports = { ROUTES, routeFor, bodyOf, queryOf };
 }
