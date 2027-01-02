@@ -71,6 +71,20 @@ test("coleções enviam só nome e id do jogo", () => {
   });
 });
 
+test("energia envia só intenção e confirmação", () => {
+  assert.equal(routeFor("/api/power").command, "get_power_state");
+  const power = routeFor("/api/power", { method: "POST" });
+  assert.equal(power.command, "execute_power_action");
+  assert.deepEqual(power.args({ intent: "shutdown", comando: "rm -rf" }), {
+    intent: "shutdown",
+    confirmed: false,
+  });
+  assert.deepEqual(power.args({ intent: "reboot", confirmed: true, extra: 1 }), {
+    intent: "reboot",
+    confirmed: true,
+  });
+});
+
 test("bodyOf interpreta JSON e tolera lixo", () => {
   assert.deepEqual(bodyOf({ body: '{"id":"x"}' }), { id: "x" });
   assert.equal(bodyOf({ body: "não-json" }), null);

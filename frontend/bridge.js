@@ -52,6 +52,14 @@ const ROUTES = {
     command: "install_game",
     args: (body) => ({ id: (body && body.id) || "" }),
   },
+  "GET /api/power": { command: "get_power_state" },
+  "POST /api/power": {
+    command: "execute_power_action",
+    args: (body) => ({
+      intent: (body && body.intent) || "",
+      confirmed: Boolean(body && body.confirmed),
+    }),
+  },
 };
 
 function routeFor(path, options) {
