@@ -3,7 +3,7 @@
 use crate::config::Config;
 use crate::demo::demo_games;
 use crate::models::{source_label, Activity, Game, SOURCES};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 use crate::sources;
 
@@ -175,6 +175,75 @@ impl Library {
         favorite
     }
 
+    /// Cria uma coleção vazia (ou retorna o nome normalizado se já existir).
+    pub fn create_collection(&mut self, name: &str) -> Result<String, String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Informe um nome para a coleção.".to_string());
+        }
+        self.config
+            .collections
+            .entry(trimmed.to_string())
+            .or_default();
+        let _ = self.config.save();
+        Ok(trimmed.to_string())
+    }
+
+    /// Remove uma coleção pelo nome.
+    pub fn delete_collection(&mut self, name: &str) -> bool {
+        let removed = self.config.collections.remove(name.trim()).is_some();
+        if removed {
+            let _ = self.config.save();
+        }
+        removed
+    }
+
+    /// Adiciona ou remove um jogo de uma coleção (criando-a se preciso).
+    /// Devolve `true` se o jogo ficou na coleção, `false` se foi removido.
+    pub fn toggle_collection_game(
+        &mut self,
+        name: &str,
+        game_id: &str,
+    ) -> Result<bool, String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Informe o nome da coleção.".to_string());
+        }
+        if self.by_id(game_id).is_none() {
+            return Err("Jogo não encontrado na biblioteca.".to_string());
+        }
+        let ids = self
+            .config
+            .collections
+            .entry(trimmed.to_string())
+            .or_default();
+        let added = if let Some(pos) = ids.iter().position(|id| id == game_id) {
+            ids.remove(pos);
+            false
+        } else {
+            ids.push(game_id.to_string());
+            true
+        };
+        let _ = self.config.save();
+        Ok(added)
+    }
+
+    /// Indica se o caminho local de uma fonte foi detectado no disco.
+    fn source_detected(&self, source: &str) -> bool {
+        match source {
+            "steam" => self.config.expand(&self.config.steam_path).is_dir(),
+            "heroic" => self.config.expand(&self.config.heroic_path).is_dir(),
+            "lutris" => self.config.expand(&self.config.lutris_path).is_dir(),
+            "hydra" => self.config.expand(&self.config.hydra_path).is_dir(),
+            "roms" => self
+                .config
+                .rom_dirs
+                .iter()
+                .any(|dir| self.config.expand(dir).is_dir()),
+            _ => false,
+        }
+    }
+
     /// Registra uso real ao abrir um jogo (continuar jogando).
     pub fn record_play(&mut self, game_id: &str) {
         let now = std::time::SystemTime::now()
@@ -275,6 +344,7 @@ impl Library {
                     "label": source_label(source),
                     "total": games.len(),
                     "installed": games.iter().filter(|g| g.installed).count(),
+                    "detected": self.source_detected(source),
                 })
             })
             .collect();
@@ -293,6 +363,7 @@ impl Library {
             "recent": self.recent_ids(12),
             "most_played": self.most_played_ids(12),
             "favorites": self.favorite_ids(),
+            "collections": self.config.collections,
             "games": self.games.iter().map(|g| g.to_json()).collect::<Vec<_>>(),
         })
     }
@@ -306,6 +377,7 @@ impl Library {
 pub struct LibraryFilter {
     pub source: Option<String>,
     pub platform: Option<String>,
+    pub collection: Option<String>,
     pub installed_only: bool,
     pub favorites_only: bool,
     pub recent_only: bool,
@@ -317,7 +389,20 @@ pub fn filter_games<'a>(
     filter: &LibraryFilter,
     recent_ids: &[String],
 ) -> Vec<&'a Game> {
+    filter_games_with_collections(games, filter, recent_ids, &BTreeMap::new())
+}
+
+pub fn filter_games_with_collections<'a>(
+    games: &'a [Game],
+    filter: &LibraryFilter,
+    recent_ids: &[String],
+    collections: &BTreeMap<String, Vec<String>>,
+) -> Vec<&'a Game> {
     let term = filter.search.trim().to_lowercase();
+    let collection_ids = filter
+        .collection
+        .as_ref()
+        .and_then(|name| collections.get(name));
     games
         .iter()
         .filter(|g| {
@@ -329,6 +414,12 @@ pub fn filter_games<'a>(
             if let Some(platform) = &filter.platform {
                 if &g.platform != platform {
                     return false;
+                }
+            }
+            if filter.collection.is_some() {
+                match collection_ids {
+                    Some(ids) if ids.contains(&g.id) => {}
+                    _ => return false,
                 }
             }
             if filter.installed_only && !g.installed {
@@ -417,5 +508,45 @@ mod tests {
         // Uso real pesado passa na frente de poucas horas.
         library.games[0].playtime_minutes = 60;
         assert_eq!(library.most_played_ids(12)[0], "roms:1");
+    }
+
+    #[test]
+    fn colecoes_criam_alternam_filtram_e_removem() {
+        let mut config = Config::default();
+        config.demo_mode = true;
+        let mut library = Library::new(config);
+        library.games = vec![
+            game("steam:1", "Portal", "steam", true),
+            game("roms:1", "Chrono Trigger", "roms", true),
+        ];
+
+        assert_eq!(library.create_collection("  Clássicos  ").unwrap(), "Clássicos");
+        assert!(library.create_collection("   ").is_err());
+
+        let added = library
+            .toggle_collection_game("Clássicos", "roms:1")
+            .unwrap();
+        assert!(added);
+        assert!(library.toggle_collection_game("Clássicos", "nao:existe").is_err());
+
+        let filter = LibraryFilter {
+            collection: Some("Clássicos".into()),
+            ..Default::default()
+        };
+        let visible = filter_games_with_collections(
+            &library.games,
+            &filter,
+            &[],
+            &library.config.collections,
+        );
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "roms:1");
+
+        let removed = library
+            .toggle_collection_game("Clássicos", "roms:1")
+            .unwrap();
+        assert!(!removed);
+        assert!(library.delete_collection("Clássicos"));
+        assert!(!library.delete_collection("Clássicos"));
     }
 }

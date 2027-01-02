@@ -26,6 +26,21 @@ const ROUTES = {
     command: "toggle_favorite",
     args: (body) => ({ id: (body && body.id) || "" }),
   },
+  "POST /api/collections/create": {
+    command: "create_collection",
+    args: (body) => ({ name: (body && body.name) || "" }),
+  },
+  "POST /api/collections/delete": {
+    command: "delete_collection",
+    args: (body) => ({ name: (body && body.name) || "" }),
+  },
+  "POST /api/collections/toggle": {
+    command: "toggle_collection_game",
+    args: (body) => ({
+      name: (body && body.name) || "",
+      id: (body && body.id) || "",
+    }),
+  },
   "POST /api/uninstall": {
     command: "uninstall_game",
     args: (body) => ({
@@ -36,6 +51,14 @@ const ROUTES = {
   "POST /api/install": {
     command: "install_game",
     args: (body) => ({ id: (body && body.id) || "" }),
+  },
+  "GET /api/power": { command: "get_power_state" },
+  "POST /api/power": {
+    command: "execute_power_action",
+    args: (body) => ({
+      intent: (body && body.intent) || "",
+      confirmed: Boolean(body && body.confirmed),
+    }),
   },
 };
 

@@ -263,3 +263,45 @@ fn progresso_download_shaders_favoritos_e_recentes() {
         .clone();
     assert_eq!(far_cry["activity"]["state"], "launching");
 }
+
+#[test]
+fn colecoes_e_deteccao_de_fontes_no_payload() {
+    let root = fixture_home("colecoes");
+    let mut library = Library::new(config_for(&root));
+
+    let name = library.create_collection("Favoritos de Sofá").unwrap();
+    assert_eq!(name, "Favoritos de Sofá");
+    assert!(library
+        .toggle_collection_game("Favoritos de Sofá", "steam:440")
+        .unwrap());
+
+    let payload = library.payload();
+    assert_eq!(
+        payload["collections"]["Favoritos de Sofá"],
+        serde_json::json!(["steam:440"])
+    );
+    let sources = payload["summary"]["sources"].as_array().unwrap();
+    assert!(sources.iter().all(|s| s["detected"] == true));
+}
+
+#[test]
+fn energia_recusa_sem_confirmacao_e_simula_com_dry_run() {
+    use nexoplay_core::power::{execute_with, DualBootInfo, SessionEnv, TargetOs};
+
+    std::env::set_var("NEXOPLAY_DRY_RUN", "1");
+    let env = SessionEnv::default();
+    let db = DualBootInfo::default();
+
+    let unconfirmed = execute_with("shutdown", false, TargetOs::Linux, &db, &env);
+    assert!(!unconfirmed.ok);
+
+    let steam = execute_with("return_to_steam", true, TargetOs::Linux, &db, &env);
+    assert!(steam.ok);
+    assert!(steam.release_topmost);
+    assert!(!steam.exit_app);
+
+    let exit = execute_with("exit_app", true, TargetOs::Linux, &db, &env);
+    assert!(exit.ok);
+    assert!(exit.exit_app);
+    std::env::remove_var("NEXOPLAY_DRY_RUN");
+}

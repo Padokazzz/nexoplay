@@ -68,18 +68,24 @@ configurações, saves e compatibilidade já resolvidos.
 
 ## Recursos
 
-- **Home simples, áreas definidas** — *Continuar jogando*, *Suas fontes* e
-  *Todos os jogos*. Nada de tela bagunçada.
-- **Biblioteca unificada** com busca e filtros por fonte e por instalado.
+- **Início estilo console** — destaque dinâmico, acesso rápido às seções,
+  *Continuar jogando*, *Favoritos*, *Mais jogados* (somente instalados),
+  *Instalados* e suas *Coleções*.
+- **Biblioteca unificada** com busca, ordenação, filtros combináveis (loja,
+  plataforma/console, instalados, favoritos, recentes e coleções) e
+  coleções personalizadas do usuário.
 - **Navegue sem instalar** — jogos não instalados aparecem na grade;
-  a instalação continua sendo feita pelo lançador de origem.
-- **Controle de verdade** — direcional/analógico, A confirma, B volta,
-  LB/RB troca de área. Teclado (setas/WASD, Enter, Esc, Q/E), mouse e
-  toque também funcionam.
-- **Contas individuais** — cada usuário configura as próprias contas e
-  pastas. Nenhuma credencial fica no código; tudo é local.
-- **Leve** — somente a biblioteca padrão do Python. Sem Electron, sem
-  `node_modules`, sem serviço em segundo plano.
+  quando a fonte permite, é possível baixar e acompanhar o progresso real
+  na aba *Downloads*.
+- **Controle de verdade** — direcional/analógico esquerdo com repetição ao
+  segurar, `A` confirma, `B` volta, `Y` abre filtros, `LB/RB` troca de aba,
+  `LT/RT` e analógico direito rolam listas longas e `Guide` (ou `Select+Start`)
+  volta ao NexoPlay a qualquer momento. Teclado e mouse funcionam como reserva.
+- **Contas e detecção automática** — fontes detectadas automaticamente em
+  Linux (nativo, Flatpak, Snap), macOS e Windows, com estado de detecção
+  visível na aba *Contas*. Nenhuma credencial fica no código.
+- **Leve** — interface em HTML/CSS/JS puro com núcleo em Rust, animações
+  apenas em `transform`/`opacity` e capas carregadas sob demanda.
 - **Modo de demonstração** — sem nenhuma conta configurada, ele abre com
   uma biblioteca de exemplo rotulada, para testar a navegação na hora.
 

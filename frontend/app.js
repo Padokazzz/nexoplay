@@ -8,11 +8,12 @@ const state = {
   games: [],
   summary: null,
   config: null,
-  filters: { source: null, platform: null, installed: false,
-             favorites: false, recent: false },
+  filters: { source: null, platform: null, collection: null,
+             installed: false, favorites: false, recent: false },
   search: "",
   mostPlayed: [],
   favorites: [],
+  collections: {},
   section: "inicio",
   detailGame: null,
   recent: [],
@@ -140,12 +141,12 @@ function renderHome() {
 
 function activeFilterCount() {
   const f = state.filters;
-  return [f.source, f.platform, f.installed, f.favorites, f.recent]
+  return [f.source, f.platform, f.collection, f.installed, f.favorites, f.recent]
     .filter(Boolean).length;
 }
 function clearFilters() {
-  state.filters = { source: null, platform: null, installed: false,
-                    favorites: false, recent: false };
+  state.filters = { source: null, platform: null, collection: null,
+                    installed: false, favorites: false, recent: false };
   state.search = "";
   $("#search").value = "";
   renderLibrary();
@@ -170,6 +171,11 @@ function renderFilters() {
       f.source = f.source === src.source ? null : src.source;
     });
   });
+  Object.keys(state.collections || {}).sort().forEach((name) => {
+    chip(name, f.collection === name, () => {
+      f.collection = f.collection === name ? null : name;
+    });
+  });
   const panel = chip(activeFilterCount()
     ? `Filtros (${activeFilterCount()}) · Y` : "Filtros · Y", false,
     () => openFilterPanel());
@@ -179,12 +185,14 @@ function renderFilters() {
 function visibleGames() {
   const f = state.filters;
   const term = state.search.trim().toLowerCase();
+  const collectionIds = f.collection ? (state.collections[f.collection] || []) : null;
   let visible = state.games.filter((game) => {
     if (f.installed && !game.installed) return false;
     if (f.favorites && !game.favorite) return false;
     if (f.recent && !state.recent.includes(game.id)) return false;
     if (f.source && game.source !== f.source) return false;
     if (f.platform && game.platform !== f.platform) return false;
+    if (collectionIds && !collectionIds.includes(game.id)) return false;
     return !term || game.title.toLowerCase().includes(term);
   });
   if (f.recent) {
@@ -231,7 +239,12 @@ function renderAccounts() {
         </label>
         <button id="steam-save" class="primary focusable">Salvar e sincronizar</button>`;
     }
+    const detected = info && info.detected;
+    const statusLabel = detected
+      ? "Detectada automaticamente"
+      : "Não encontrada neste dispositivo";
     card.innerHTML = `
+      <span class="source-status ${detected ? "detected" : ""}">${statusLabel}</span>
       <h3>${label}</h3>
       <p>${text}</p>
       <p><strong>${info ? info.total : 0}</strong> jogos ·
@@ -279,6 +292,7 @@ async function loadAll() {
   state.recent = data.recent || [];
   state.mostPlayed = data.most_played || [];
   state.favorites = data.favorites || [];
+  state.collections = data.collections || {};
   state.config = config;
   $("#loading").hidden = true;
   renderAll();
@@ -407,16 +421,38 @@ function syncSoon() {
   }, 4000);
 }
 
-/* Navegação espacial simples: setas movem o foco pelo elemento
-   visível mais próximo na direção pedida. */
+/* Navegação espacial previsível: setas/direcional movem o foco pelo
+   elemento visível mais próximo na direção pedida, sem prender em seções
+   e preservando transição limpa entre prateleiras, grade e menu lateral. */
 function focusables() {
   const root = !$("#confirm").hidden
     ? $("#confirm")
-    : !$("#filter-panel").hidden
-      ? $("#filter-panel")
-      : $("#detail").hidden ? document : $("#detail");
-  return [...root.querySelectorAll(".focusable, button, input, textarea")]
-    .filter((el) => el.offsetParent !== null && !el.disabled);
+    : !$("#collection-panel").hidden
+      ? $("#collection-panel")
+      : !$("#filter-panel").hidden
+        ? $("#filter-panel")
+        : $("#detail").hidden ? document : $("#detail");
+  return [...root.querySelectorAll(".focusable, button, input, textarea, select")]
+    .filter((el) => el.offsetParent !== null && !el.disabled && !el.closest("[hidden]"));
+}
+
+function closestInDirection(current, candidates, dx, dy) {
+  const rect = current.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+  candidates.forEach((el) => {
+    if (el === current) return;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2 - cx;
+    const ey = r.top + r.height / 2 - cy;
+    if (dx && (Math.sign(ex) !== dx || Math.abs(ex) < 4)) return;
+    if (dy && (Math.sign(ey) !== dy || Math.abs(ey) < 4)) return;
+    const score = Math.abs(dx ? ex : ey) + Math.abs(dx ? ey : ex) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  });
+  return best;
 }
 
 function moveFocus(dx, dy) {
@@ -424,25 +460,81 @@ function moveFocus(dx, dy) {
   if (!items.length) return;
   const current = document.activeElement;
   if (!items.includes(current)) { items[0].focus(); return; }
-  const rect = current.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  let best = null;
-  let bestScore = Infinity;
-  items.forEach((el) => {
-    if (el === current) return;
-    const r = el.getBoundingClientRect();
-    const ex = r.left + r.width / 2 - cx;
-    const ey = r.top + r.height / 2 - cy;
-    if (dx && Math.sign(ex) !== dx) return;
-    if (dy && Math.sign(ey) !== dy) return;
-    const score = Math.abs(dx ? ex : ey) + Math.abs(dx ? ey : ex) * 2.5;
-    if (score < bestScore) { bestScore = score; best = el; }
-  });
+
+  const modalOpen = !$("#confirm").hidden || !$("#collection-panel").hidden || !$("#filter-panel").hidden || !$("#detail").hidden;
+  if (!modalOpen) {
+    // Dentro de uma prateleira horizontal, prioriza irmãos da mesma linha.
+    const row = current.closest(".game-row");
+    if (row && dx !== 0) {
+      const rowItems = items.filter((el) => el.closest(".game-row") === row);
+      const nextInRow = closestInDirection(current, rowItems, dx, 0);
+      if (nextInRow) {
+        nextInRow.focus();
+        nextInRow.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        return;
+      }
+      if (dx < 0) {
+        const activeMenu = $(".menu-item.active") || $(".menu-item");
+        if (activeMenu && items.includes(activeMenu)) {
+          activeMenu.focus();
+          return;
+        }
+      }
+    }
+    // Da barra lateral para o conteúdo principal: foca o destaque ou o item mais próximo.
+    if (current.closest("#sidebar") && dx > 0) {
+      const contentItems = items.filter((el) => el.closest("#content"));
+      const hero = contentItems.find((el) => el.classList.contains("hero-card"));
+      const target = hero || closestInDirection(current, contentItems, dx, 0) || contentItems[0];
+      if (target) {
+        target.focus();
+        target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        return;
+      }
+    }
+  }
+
+  let best = closestInDirection(current, items, dx, dy);
+  // Se não há ninguém à esquerda no conteúdo, volta para o menu ativo da sidebar.
+  if (!best && !modalOpen && dx < 0 && current.closest("#content")) {
+    const activeMenu = $(".menu-item.active") || $(".menu-item");
+    if (activeMenu && items.includes(activeMenu)) best = activeMenu;
+  }
   if (best) {
     best.focus();
-    best.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   }
+}
+
+function scrollList(direction) {
+  const container = !$("#collection-panel").hidden
+    ? $("#collection-panel .filter-card")
+    : !$("#filter-panel").hidden
+      ? $("#filter-panel .filter-card")
+      : !$("#detail").hidden
+        ? $("#detail .detail-card")
+        : null;
+  const step = direction * 360;
+  if (container && container.scrollHeight > container.clientHeight) {
+    container.scrollBy({ top: step, behavior: "smooth" });
+    return;
+  }
+  window.scrollBy({ top: step, behavior: "smooth" });
+  // Se o foco saiu da área visível após rolar, puxa para o item visível mais próximo.
+  setTimeout(() => {
+    const items = focusables().filter((el) => el.closest("#content"));
+    if (!items.length) return;
+    const current = document.activeElement;
+    if (current && current.closest("#content")) {
+      const r = current.getBoundingClientRect();
+      if (r.bottom >= 0 && r.top <= window.innerHeight) return;
+    }
+    const visible = items.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 40 && r.bottom <= window.innerHeight;
+    }) || items[0];
+    if (visible) visible.focus({ preventScroll: true });
+  }, 180);
 }
 
 const SECTIONS = ["inicio", "downloads", "contas", "ajustes"];
@@ -455,7 +547,10 @@ document.addEventListener("keydown", (event) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail();
+    if (!$("#confirm").hidden) closeConfirm();
+    else if (!$("#collection-panel").hidden) closeCollectionPanel();
+    else if (!$("#filter-panel").hidden) closeFilterPanel();
+    else closeDetail();
     return;
   }
   if (typing) return;
@@ -479,6 +574,8 @@ document.addEventListener("keydown", (event) => {
    o jogo): biblioteca na frente, foco no card do jogo. */
 function returnToLibrary(gameId) {
   if (!$("#confirm").hidden) closeConfirm();
+  if (!$("#collection-panel").hidden) $("#collection-panel").hidden = true;
+  if (!$("#filter-panel").hidden) $("#filter-panel").hidden = true;
   $("#detail").hidden = true;
   state.detailGame = null;
   showSection("inicio");
@@ -501,12 +598,24 @@ const NAV_ACTIONS = {
   down: () => moveFocus(0, 1),
   confirm: () => {
     const el = document.activeElement;
+    if (el && el.tagName === "SELECT" && el.options && el.options.length) {
+      el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
     if (el && el !== document.body) el.click();
     else ensureInitialFocus();
   },
-  back: () => { if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail(); },
+  back: () => {
+    if (!$("#confirm").hidden) closeConfirm();
+    else if (!$("#collection-panel").hidden) closeCollectionPanel();
+    else if (!$("#filter-panel").hidden) closeFilterPanel();
+    else closeDetail();
+  },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
+  "scroll-up": () => scrollList(-1),
+  "scroll-down": () => scrollList(1),
   home: () => returnToLibrary(),
   filters: () => toggleFilterPanel(),
 };
@@ -555,30 +664,35 @@ if (window.__TAURI__ && window.__TAURI__.event) {
   });
 }
 
-let padState = {};
+const webPadRepeater = createPadRepeater();
 setInterval(() => {
   const pad = navigator.getGamepads && [...navigator.getGamepads()].find(Boolean);
   if (Boolean(pad) !== webPadConnected) {
     webPadConnected = Boolean(pad);
+    if (!webPadConnected) webPadRepeater.reset();
     renderPadStatus();
   }
   if (!pad) return;
+  const now = performance.now();
+  const fire = (name) => handleNavAction(name, "web");
   const pressed = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
-  const edge = (name, down) => {
-    if (down && !padState[name]) handleNavAction(name, "web");
-    padState[name] = down;
-  };
-  edge("left", pressed(14) || pad.axes[0] < -0.6);
-  edge("right", pressed(15) || pad.axes[0] > 0.6);
-  edge("up", pressed(12) || pad.axes[1] < -0.6);
-  edge("down", pressed(13) || pad.axes[1] > 0.6);
-  edge("confirm", pressed(0));
-  edge("back", pressed(1));
-  edge("prev-section", pressed(4));
-  edge("next-section", pressed(5));
-  edge("filters", pressed(3));
-  edge("home", pressed(16) || (pressed(8) && pressed(9)));
-}, 90);
+  const triggerDown = (i) => Boolean(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5));
+  const axis = (i) => (typeof pad.axes[i] === "number" ? pad.axes[i] : 0);
+
+  webPadRepeater.update("left", pressed(14) || axis(0) < -PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("right", pressed(15) || axis(0) > PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("up", pressed(12) || axis(1) < -PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("down", pressed(13) || axis(1) > PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("scroll-up", triggerDown(6) || axis(3) < -PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("scroll-down", triggerDown(7) || axis(3) > PAD_DEADZONE, now, fire, true);
+
+  webPadRepeater.update("confirm", pressed(0), now, fire, false);
+  webPadRepeater.update("back", pressed(1), now, fire, false);
+  webPadRepeater.update("prev-section", pressed(4), now, fire, false);
+  webPadRepeater.update("next-section", pressed(5), now, fire, false);
+  webPadRepeater.update("filters", pressed(3), now, fire, false);
+  webPadRepeater.update("home", pressed(16) || (pressed(8) && pressed(9)), now, fire, false);
+}, 50);
 
 document.querySelectorAll(".menu-item").forEach((item) => {
   item.addEventListener("click", () => showSection(item.dataset.section));
@@ -914,9 +1028,37 @@ function shelf(title, games, onMore) {
   wrap.append(head, row);
   return wrap;
 }
+function renderQuickAccess() {
+  const wrap = $("#quick-access");
+  if (!wrap) return;
+  const filtering = activeFilterCount() > 0 || Boolean(state.search);
+  wrap.hidden = filtering;
+  wrap.innerHTML = "";
+  if (filtering) return;
+  const btn = (label, onClick) => {
+    const el = document.createElement("button");
+    el.className = "chip focusable";
+    el.textContent = label;
+    el.addEventListener("click", onClick);
+    wrap.appendChild(el);
+  };
+  btn("Biblioteca completa", () => {
+    const gridCard = document.querySelector("#library-grid .game-card");
+    if (gridCard) {
+      gridCard.focus();
+      gridCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  });
+  btn("Downloads", () => { showSection("downloads"); ensureInitialFocus(); });
+  btn("Contas", () => { showSection("contas"); ensureInitialFocus(); });
+  btn("Ajustes", () => { showSection("ajustes"); ensureInitialFocus(); });
+  btn("Filtros · Y", () => openFilterPanel());
+}
+
 function renderHeroAndShelves() {
   const filtering = activeFilterCount() > 0 || Boolean(state.search);
   renderHero(heroGame());
+  renderQuickAccess();
   const shelves = $("#shelves");
   shelves.innerHTML = "";
   if (filtering) return;
@@ -931,8 +1073,97 @@ function renderHeroAndShelves() {
       state.filters.installed = true; renderLibrary(); ensureInitialFocus();
     }),
   ];
+  Object.keys(state.collections || {}).sort().forEach((name) => {
+    const colGames = gamesByIds(state.collections[name] || []);
+    if (colGames.length) {
+      parts.push(shelf(`Coleção · ${name}`, colGames, () => {
+        state.filters.collection = name; renderLibrary(); ensureInitialFocus();
+      }));
+    }
+  });
   parts.forEach((part) => { if (part) shelves.appendChild(part); });
 }
+
+/* Modal de coleções no detalhe do jogo: adicionar/remover ou criar nova. */
+function openCollectionPanel() {
+  if (!state.detailGame) return;
+  $("#collection-game-title").textContent = state.detailGame.title;
+  $("#collection-new-name").value = "";
+  renderCollectionPanel();
+  $("#collection-panel").hidden = false;
+  const first = $("#collection-list .chip") || $("#collection-new-name");
+  if (first) first.focus();
+}
+function closeCollectionPanel() {
+  $("#collection-panel").hidden = true;
+  if (!$("#detail").hidden) $("#detail-collections").focus();
+}
+function renderCollectionPanel() {
+  const list = $("#collection-list");
+  list.innerHTML = "";
+  const game = state.detailGame;
+  if (!game) return;
+  const names = Object.keys(state.collections || {}).sort();
+  if (!names.length) {
+    const empty = document.createElement("span");
+    empty.className = "muted";
+    empty.textContent = "Nenhuma coleção criada ainda.";
+    list.appendChild(empty);
+    return;
+  }
+  names.forEach((name) => {
+    const ids = state.collections[name] || [];
+    const inCollection = ids.includes(game.id);
+    const chip = document.createElement("button");
+    chip.className = "chip focusable" + (inCollection ? " active" : "");
+    chip.textContent = (inCollection ? "✓ " : "+ ") + name;
+    chip.addEventListener("click", async () => {
+      const res = await api("/api/collections/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, id: game.id }),
+      });
+      if (res && res.ok) {
+        await loadAll();
+        state.detailGame = state.games.find((g) => g.id === game.id) || game;
+        renderCollectionPanel();
+        toast(res.added ? `Adicionado a "${name}".` : `Removido de "${name}".`);
+      } else {
+        toast((res && res.message) || "Não foi possível atualizar a coleção.");
+      }
+    });
+    list.appendChild(chip);
+  });
+}
+$("#detail-collections").addEventListener("click", openCollectionPanel);
+$("#collection-close").addEventListener("click", closeCollectionPanel);
+$("#collection-panel").addEventListener("click", (event) => {
+  if (event.target.id === "collection-panel") closeCollectionPanel();
+});
+$("#collection-create-btn").addEventListener("click", async () => {
+  if (!state.detailGame) return;
+  const raw = $("#collection-new-name").value.trim();
+  if (!raw) { toast("Digite um nome para a coleção."); return; }
+  const created = await api("/api/collections/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: raw }),
+  });
+  if (!created || !created.ok) {
+    toast((created && created.message) || "Não foi possível criar a coleção.");
+    return;
+  }
+  const toggled = await api("/api/collections/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: created.name, id: state.detailGame.id }),
+  });
+  await loadAll();
+  state.detailGame = state.games.find((g) => g.id === state.detailGame.id) || state.detailGame;
+  $("#collection-new-name").value = "";
+  renderCollectionPanel();
+  if (toggled && toggled.ok) toast(`Adicionado a "${created.name}".`);
+});
 
 /* Painel de filtros (botão Y): fonte/loja, plataforma,
    instalados, favoritos, recentes e ordenação, sem sair
@@ -1004,6 +1235,12 @@ function renderFilterPanel() {
   group("Recentes",
     [[false, "Todos"], [true, "Só recentes"]],
     filterDraft.recent, (v) => { filterDraft.recent = v; });
+  const collectionNames = Object.keys(state.collections || {}).sort();
+  if (collectionNames.length) {
+    group("Coleções",
+      [[null, "Todas"], ...collectionNames.map((name) => [name, name])],
+      filterDraft.collection, (v) => { filterDraft.collection = v; });
+  }
   group("Ordenação",
     [["name", "Nome"], ["recent", "Recentes"], ["installed_first", "Instalados primeiro"]],
     state.config.sort_order || "name",

@@ -10,17 +10,25 @@ use nexoplay_core::gamepad::{NavAction, PadAxis, PadButton, PadMapper, PadPresen
 use nexoplay_core::launcher;
 use nexoplay_core::library::Library;
 use nexoplay_core::session::{self, SessionEvent, SessionTracker, WatchStrategy};
-use nexoplay_core::{config, sunshine};
+use nexoplay_core::{config, power, sunshine};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
+
+struct ActiveGame {
+    id: String,
+    title: String,
+}
 
 struct AppState {
     library: Mutex<Library>,
     /// Geração do acompanhamento de sessão: lançar outro jogo
     /// aposenta o vigia anterior.
     session_generation: AtomicU64,
+    /// Jogo atualmente aberto pelo NexoPlay, para avisar antes de
+    /// desligar/reiniciar/sair.
+    active_game: Mutex<Option<ActiveGame>>,
 }
 
 /// Traz o NexoPlay para a frente, como o botão Home de um
@@ -70,6 +78,9 @@ fn spawn_session_watcher(
             }
             match tracker.observe(running, start.elapsed().as_millis() as u64) {
                 SessionEvent::Finished => {
+                    if let Ok(mut active) = state.active_game.lock() {
+                        *active = None;
+                    }
                     if let Ok(mut library) = state.library.lock() {
                         // Recentes/tempo: uso real até o fechamento.
                         library.record_play(&game_id);
@@ -82,7 +93,12 @@ fn spawn_session_watcher(
                     );
                     return;
                 }
-                SessionEvent::Expired => return,
+                SessionEvent::Expired => {
+                    if let Ok(mut active) = state.active_game.lock() {
+                        *active = None;
+                    }
+                    return;
+                }
                 _ => {}
             }
         }
@@ -123,6 +139,40 @@ fn get_activity(state: tauri::State<'_, AppState>) -> serde_json::Value {
 fn toggle_favorite(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
     let favorite = state.library.lock().unwrap().toggle_favorite(&id);
     serde_json::json!({ "id": id, "favorite": favorite })
+}
+
+/// Cria uma coleção personalizada do usuário.
+#[tauri::command]
+fn create_collection(state: tauri::State<'_, AppState>, name: String) -> serde_json::Value {
+    match state.library.lock().unwrap().create_collection(&name) {
+        Ok(created) => serde_json::json!({ "ok": true, "name": created }),
+        Err(message) => serde_json::json!({ "ok": false, "message": message }),
+    }
+}
+
+/// Remove uma coleção pelo nome.
+#[tauri::command]
+fn delete_collection(state: tauri::State<'_, AppState>, name: String) -> serde_json::Value {
+    let removed = state.library.lock().unwrap().delete_collection(&name);
+    serde_json::json!({ "ok": removed, "name": name })
+}
+
+/// Adiciona ou remove um jogo de uma coleção, só pelo id.
+#[tauri::command]
+fn toggle_collection_game(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    id: String,
+) -> serde_json::Value {
+    match state
+        .library
+        .lock()
+        .unwrap()
+        .toggle_collection_game(&name, &id)
+    {
+        Ok(added) => serde_json::json!({ "ok": true, "name": name, "id": id, "added": added }),
+        Err(message) => serde_json::json!({ "ok": false, "message": message }),
+    }
 }
 
 /// Apaga/desinstala pelo id, só com confirmação explícita da
@@ -175,6 +225,12 @@ fn launch_game(
                 // O jogo precisa conseguir ficar na frente.
                 let _ = window.set_always_on_top(false);
                 if !result.simulated {
+                    if let Ok(mut active) = state.active_game.lock() {
+                        *active = Some(ActiveGame {
+                            id: game.id.clone(),
+                            title: game.title.clone(),
+                        });
+                    }
                     // Ao fechar o jogo, volta ao NexoPlay.
                     let generation =
                         state.session_generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -251,6 +307,63 @@ fn config_payload(config: &Config) -> serde_json::Value {
         );
     }
     payload
+}
+
+/// Estado atual de energia e sessão: dual boot (somente leitura),
+/// jogo aberto e downloads em andamento para avisos na confirmação.
+#[tauri::command]
+fn get_power_state(state: tauri::State<'_, AppState>) -> serde_json::Value {
+    let os = power::TargetOs::current();
+    let dual_boot = power::detect_dual_boot(os);
+    let active_game = state
+        .active_game
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|g| serde_json::json!({ "id": g.id, "title": g.title })));
+    let active_downloads: Vec<String> = state
+        .library
+        .lock()
+        .map(|lib| {
+            lib.games
+                .iter()
+                .filter(|g| {
+                    matches!(
+                        g.effective_activity().state.as_str(),
+                        "downloading" | "preparing_shaders"
+                    )
+                })
+                .map(|g| g.title.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    serde_json::json!({
+        "dual_boot": dual_boot,
+        "active_game": active_game,
+        "active_downloads": active_downloads,
+    })
+}
+
+/// Executa intenção de energia ou sessão (somente com `confirmed: true`).
+#[tauri::command]
+fn execute_power_action(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    intent: String,
+    confirmed: bool,
+) -> serde_json::Value {
+    let os = power::TargetOs::current();
+    let dual_boot = power::detect_dual_boot(os);
+    let env = power::SessionEnv::from_env();
+    let result = power::execute_with(&intent, confirmed, os, &dual_boot, &env);
+    if result.ok && result.release_topmost {
+        // Cede o primeiro plano para a Steam Big Picture; o vigia
+        // de gamepad segue ativo para Guide / Select+Start voltar.
+        let _ = window.set_always_on_top(false);
+    }
+    if result.ok && result.exit_app && !result.simulated {
+        app.exit(0);
+    }
+    serde_json::to_value(result).unwrap_or_default()
 }
 
 /// Configuração pública, com a chave da Steam sempre mascarada.
@@ -393,13 +506,16 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                     }
                     gilrs::EventType::AxisChanged(axis, value, _) => {
                         // Gatilhos analógicos como eixo (LeftZ/RightZ):
-                        // cruzar metade do curso troca de seção.
+                        // cruzar metade do curso rola listas longas e
+                        // soltar interrompe a repetição.
                         match axis {
                             gilrs::Axis::LeftZ => {
                                 let down = value > 0.5;
                                 if down && !trigger_down.0 {
                                     emit(&app, mapper.button_pressed(
                                         PadButton::LeftTrigger, now));
+                                } else if !down && trigger_down.0 {
+                                    mapper.button_released(PadButton::LeftTrigger);
                                 }
                                 trigger_down.0 = down;
                                 continue;
@@ -409,6 +525,8 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                                 if down && !trigger_down.1 {
                                     emit(&app, mapper.button_pressed(
                                         PadButton::RightTrigger, now));
+                                } else if !down && trigger_down.1 {
+                                    mapper.button_released(PadButton::RightTrigger);
                                 }
                                 trigger_down.1 = down;
                                 continue;
@@ -420,10 +538,11 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                             // gilrs: para cima é positivo; o núcleo usa
                             // a convenção da tela (para cima negativo).
                             gilrs::Axis::LeftStickY => Some(PadAxis::LeftStickY),
+                            gilrs::Axis::RightStickY => Some(PadAxis::RightStickY),
                             _ => None,
                         };
                         if let Some(axis) = axis {
-                            let value = if axis == PadAxis::LeftStickY {
+                            let value = if matches!(axis, PadAxis::LeftStickY | PadAxis::RightStickY) {
                                 -value
                             } else {
                                 value
@@ -496,6 +615,7 @@ pub fn run() {
         .manage(AppState {
             library: Mutex::new(library),
             session_generation: AtomicU64::new(0),
+            active_game: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             get_library,
@@ -503,9 +623,14 @@ pub fn run() {
             get_cover,
             get_activity,
             toggle_favorite,
+            create_collection,
+            delete_collection,
+            toggle_collection_game,
             launch_game,
             install_game,
             uninstall_game,
+            get_power_state,
+            execute_power_action,
             get_config,
             update_config
         ])

@@ -14,6 +14,7 @@ pub mod gamepad;
 pub mod launcher;
 pub mod library;
 pub mod models;
+pub mod power;
 pub mod session;
 pub mod sources;
 pub mod sunshine;

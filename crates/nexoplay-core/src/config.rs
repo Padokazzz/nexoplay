@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
-pub const EDITABLE_FIELDS: [&str; 16] = [
+pub const EDITABLE_FIELDS: [&str; 17] = [
     "steam_id",
     "steam_api_key",
     "steam_path",
@@ -27,6 +27,7 @@ pub const EDITABLE_FIELDS: [&str; 16] = [
     "show_launchers",
     "moonlight_overlay",
     "favorites",
+    "collections",
     "sort_order",
     "play_history",
     "play_counts",
@@ -236,6 +237,9 @@ pub struct Config {
     pub moonlight_overlay: bool,
     /// IDs dos jogos favoritos do usuário.
     pub favorites: Vec<String>,
+    /// Coleções personalizadas do usuário (nome -> lista de game IDs).
+    #[serde(default)]
+    pub collections: BTreeMap<String, Vec<String>>,
     /// Ordenação da biblioteca: name | recent | installed_first.
     pub sort_order: String,
     /// Última vez que cada jogo foi aberto pelo NexoPlay
@@ -263,6 +267,7 @@ impl Default for Config {
             show_launchers: false,
             moonlight_overlay: false,
             favorites: Vec::new(),
+            collections: BTreeMap::new(),
             sort_order: "name".to_string(),
             play_history: BTreeMap::new(),
             play_counts: BTreeMap::new(),
@@ -418,6 +423,24 @@ mod tests {
         assert_eq!(config.public_json()["show_launchers"], false);
         config.update(&serde_json::json!({"show_launchers": true}));
         assert!(config.show_launchers);
+    }
+
+    #[test]
+    fn colecoes_persistidas_e_editaveis() {
+        let mut config = Config::default();
+        assert!(config.collections.is_empty());
+        config.update(&serde_json::json!({
+            "collections": { "Co-op": ["steam:440"] }
+        }));
+        assert_eq!(
+            config.collections.get("Co-op"),
+            Some(&vec!["steam:440".to_string()])
+        );
+        assert_eq!(
+            config.public_json()["collections"]["Co-op"],
+            serde_json::json!(["steam:440"])
+        );
+    }
     }
 
     #[test]

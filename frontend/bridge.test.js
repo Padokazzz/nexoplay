@@ -54,6 +54,37 @@ test("atividade, favorito e desinstalar só pelo id", () => {
   });
 });
 
+test("coleções enviam só nome e id do jogo", () => {
+  const create = routeFor("/api/collections/create", { method: "POST" });
+  assert.equal(create.command, "create_collection");
+  assert.deepEqual(create.args({ name: "Co-op", extra: 1 }), { name: "Co-op" });
+
+  const del = routeFor("/api/collections/delete", { method: "POST" });
+  assert.equal(del.command, "delete_collection");
+  assert.deepEqual(del.args({ name: "Co-op" }), { name: "Co-op" });
+
+  const toggle = routeFor("/api/collections/toggle", { method: "POST" });
+  assert.equal(toggle.command, "toggle_collection_game");
+  assert.deepEqual(toggle.args({ name: "Co-op", id: "steam:440", comando: "x" }), {
+    name: "Co-op",
+    id: "steam:440",
+  });
+});
+
+test("energia envia só intenção e confirmação", () => {
+  assert.equal(routeFor("/api/power").command, "get_power_state");
+  const power = routeFor("/api/power", { method: "POST" });
+  assert.equal(power.command, "execute_power_action");
+  assert.deepEqual(power.args({ intent: "shutdown", comando: "rm -rf" }), {
+    intent: "shutdown",
+    confirmed: false,
+  });
+  assert.deepEqual(power.args({ intent: "reboot", confirmed: true, extra: 1 }), {
+    intent: "reboot",
+    confirmed: true,
+  });
+});
+
 test("bodyOf interpreta JSON e tolera lixo", () => {
   assert.deepEqual(bodyOf({ body: '{"id":"x"}' }), { id: "x" });
   assert.equal(bodyOf({ body: "não-json" }), null);
