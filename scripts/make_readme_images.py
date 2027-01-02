@@ -98,7 +98,7 @@ def card(x, y, w, game, focused=False):
     title = game.title if len(game.title) <= 21 else game.title[:20] + "…"
     if focused:
         title = "★ " + title if game.installed else title
-    meta = SOURCE_LABELS[game.source].split(" ·")[0].upper()
+    meta = (getattr(game, "platform", None) or SOURCE_LABELS[game.source]).upper()
     stroke = ACCENT if focused else BORDER
     sw = 2 if focused else 1
     op = None if game.installed else 0.55
@@ -135,7 +135,7 @@ def home_svg():
         rect(x0, 90, W - x0 - 40, 300, "url(#heroGrad)", rx=22, stroke=BORDER),
         text(x0 + 44, 156, "MAIS JOGADOS", 13, "#ff8a92", 800, spacing=3),
         text(x0 + 44, 218, hero.title, 48, TEXT, 800),
-        text(x0 + 44, 254, f"{SOURCE_LABELS[hero.source]} · Instalado", 17, "#d6d6de"),
+        text(x0 + 44, 254, f"{SOURCE_LABELS[hero.source]} · {hero.platform} · Instalado", 17, "#d6d6de"),
         rect(x0 + 44, 284, 132, 46, ACCENT, rx=12),
         text(x0 + 110, 313, "Jogar", 17, "#ffffff", 800, "middle"),
     ]
@@ -153,34 +153,53 @@ def home_svg():
     body.append(text(x0, 492, "CONTINUAR JOGANDO", 16, TEXT, 700, spacing=2))
     for i, game in enumerate(installed[:6]):
         body += card(x0 + i * 214, 514, 196, game, focused=(i == 0))
-    # Prateleira Coleção
-    body.append(text(x0, 910, "COLEÇÃO · FAVORITOS DE SOFÁ", 16, TEXT, 700, spacing=2))
-    return frame("Biblioteca", body)
+    # Prateleira Favoritos, com "Ver todos" como no app
+    body.append(text(x0, 910, "★ FAVORITOS", 16, TEXT, 700, spacing=2))
+    body += [
+        rect(W - 168, 884, 128, 36, PANEL, rx=18, stroke=BORDER),
+        text(W - 104, 908, "Ver todos", 14, MUTED, 600, "middle"),
+    ]
+    for i, game in enumerate(installed[1:7]):
+        body += card(x0 + i * 214, 932, 196, game)
+    return frame("Biblioteca", body, h=1360)
 
 
 def biblioteca_svg():
-    games = demo_games()
+    # Mesma tela de início, filtrando: hero e prateleiras somem e só a
+    # grade responde, com "Resultados (N)" como no app.
+    games = [g for g in demo_games() if g.installed]
     x0 = SIDE + 40
     body = [
-        text(x0, 74, "Biblioteca", 36, TEXT, 750),
-        rect(x0, 102, 260, 44, PANEL, rx=10, stroke=BORDER),
-        text(x0 + 16, 130, "Buscar jogo…", 15, MUTED),
+        rect(x0, 30, 260, 44, PANEL, rx=10, stroke=BORDER),
+        text(x0 + 16, 58, "Buscar jogo...", 15, MUTED),
     ]
-    chips = ["★ Favoritos", "Recentes", "Instalados", "Steam", "Heroic", "Lutris", "Co-op", "Filtros · Y"]
-    x = x0 + 276
+    chips = ["★ Favoritos", "Recentes", "Instalados", "Steam", "Heroic",
+             "Lutris", "Hydra", "ROMs", "Filtros (1) · Y"]
+    x, y = x0 + 276, 30
     for chip in chips:
-        w = 24 + len(chip) * 8
+        w = 28 + len(chip) * 8
+        if x + w > W - 190:
+            x, y = x0, y + 58
         active = chip == "Instalados"
         body += [
-            rect(x, 102, w, 44, ACCENT if active else PANEL, rx=22, stroke=ACCENT if active else BORDER),
-            text(x + w // 2, 130, chip, 14, "#ffffff" if active else MUTED, 600, "middle"),
+            rect(x, y, w, 44, ACCENT if active else PANEL, rx=22,
+                 stroke=ACCENT if active else BORDER),
+            text(x + w // 2, y + 28, chip, 14,
+                 "#ffffff" if active else MUTED, 600, "middle"),
         ]
         x += w + 10
-    body.append(text(x0, 194, "TODOS OS JOGOS", 15, MUTED, 700, spacing=2))
-    for i, game in enumerate(games[:10]):
+    # Ordenação, como o seletor da barra de ferramentas
+    body += [
+        rect(W - 190, 30, 150, 44, PANEL, rx=10, stroke=BORDER),
+        text(W - 174, 58, "Nome", 15, TEXT),
+        text(W - 62, 58, "▾", 15, MUTED, 600, "middle"),
+        text(x0, y + 96, f"RESULTADOS ({len(games)})", 15, MUTED, 700, spacing=2),
+    ]
+    gy = y + 120
+    for i, game in enumerate(games):
         col, row = i % 5, i // 5
-        body += card(x0 + col * 262, 218 + row * 430, 240, game, focused=(i == 1))
-    return frame("Biblioteca", body, h=1100)
+        body += card(x0 + col * 262, gy + row * 430, 240, game, focused=(i == 0))
+    return frame("Biblioteca", body, h=gy + 2 * 430 + 30)
 
 
 def main():

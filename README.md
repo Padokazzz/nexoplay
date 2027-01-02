@@ -21,9 +21,9 @@ overlay e Steam Input intactos.
 
 </div>
 
-![Tela inicial do NexoPlay: Continuar jogando e Suas fontes](docs/images/home.svg)
+![Tela inicial do NexoPlay: destaque de mais jogados, acesso rápido e prateleiras Continuar jogando e Favoritos, com menu Biblioteca, Downloads, Contas e Ajustes](docs/images/home.svg)
 
-![Biblioteca do NexoPlay: busca, filtros por fonte e grade de jogos](docs/images/biblioteca.svg)
+![Biblioteca do NexoPlay filtrada: busca, chips de filtro combináveis, ordenação e grade de resultados](docs/images/biblioteca.svg)
 
 > Imagens da interface com a biblioteca de demonstração, geradas por
 > `scripts/make_readme_images.py` a partir das cores e da estrutura reais
