@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
-pub const EDITABLE_FIELDS: [&str; 10] = [
+pub const EDITABLE_FIELDS: [&str; 11] = [
     "steam_id",
     "steam_api_key",
     "steam_path",
@@ -24,6 +24,7 @@ pub const EDITABLE_FIELDS: [&str; 10] = [
     "emulator_commands",
     "demo_mode",
     "show_steam_tools",
+    "moonlight_overlay",
 ];
 
 pub fn default_emulators() -> BTreeMap<String, String> {
@@ -222,6 +223,9 @@ pub struct Config {
     /// Mostrar ferramentas da Steam (Proton, runtimes, Steamworks)
     /// na biblioteca. Padrão: ocultas, só aparecem se selecionado.
     pub show_steam_tools: bool,
+    /// Abrir por cima da Steam ao abrir o Steam Big Picture pelo
+    /// Moonlight (integração com o Sunshine local). Padrão desligado.
+    pub moonlight_overlay: bool,
 }
 
 impl Default for Config {
@@ -237,6 +241,7 @@ impl Default for Config {
             emulator_commands: default_emulators(),
             demo_mode: false,
             show_steam_tools: false,
+            moonlight_overlay: false,
         };
         config.detect_sources(&home_dir());
         config
@@ -380,6 +385,14 @@ mod tests {
         assert!(config.show_steam_tools);
         config.update(&serde_json::json!({"show_steam_tools": false}));
         assert!(!config.show_steam_tools);
+    }
+
+    #[test]
+    fn moonlight_overlay_desligado_por_padrao_e_editavel() {
+        let mut config = Config::default();
+        assert!(!config.moonlight_overlay);
+        config.update(&serde_json::json!({"moonlight_overlay": true}));
+        assert!(config.moonlight_overlay);
     }
 
     #[test]

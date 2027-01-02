@@ -182,3 +182,5 @@ body {
   .detail-card { flex-direction: column; }
   .detail-cover { width: 140px; flex-basis: auto; }
 }
+
+.settings-hint { margin: -6px 0 0 30px; font-size: 13px; color: var(--muted, #9a9aa3); }

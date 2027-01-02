@@ -8,7 +8,8 @@
       {
         "fullscreen": true,
         "resizable": true,
-        "title": "NexoPlay"
+        "title": "NexoPlay",
+        "alwaysOnTop": true
       }
     ],
     "withGlobalTauri": true
@@ -25,5 +26,5 @@
   },
   "identifier": "com.github.padokazzz.nexoplay",
   "productName": "NexoPlay",
-  "version": "0.3.1"
+  "version": "0.3.2"
 }

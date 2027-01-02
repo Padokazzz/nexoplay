@@ -9,9 +9,10 @@ use nexoplay_core::config::Config;
 use nexoplay_core::gamepad::{NavAction, PadAxis, PadButton, PadMapper};
 use nexoplay_core::launcher;
 use nexoplay_core::library::Library;
+use nexoplay_core::{config, sunshine};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 struct AppState {
     library: Mutex<Library>,
@@ -41,10 +42,21 @@ fn get_cover(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value
 
 /// Abre um jogo pelo id; o comando é o que a fonte montou no núcleo.
 #[tauri::command]
-fn launch_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
+fn launch_game(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> serde_json::Value {
     let library = state.library.lock().unwrap();
     match library.by_id(&id) {
-        Some(game) => serde_json::to_value(launcher::launch(game)).unwrap_or_default(),
+        Some(game) => {
+            let result = launcher::launch(game);
+            if result.ok {
+                // O jogo precisa conseguir ficar na frente.
+                let _ = window.set_always_on_top(false);
+            }
+            serde_json::to_value(result).unwrap_or_default()
+        }
         None => serde_json::json!({
             "ok": false,
             "simulated": false,
@@ -57,10 +69,20 @@ fn launch_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Val
 /// Baixa/instala um jogo pelo id; o meio é o que a fonte montou
 /// no núcleo (Steam, Heroic, Lutris). Nunca comando da interface.
 #[tauri::command]
-fn install_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
+fn install_game(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> serde_json::Value {
     let library = state.library.lock().unwrap();
     match library.by_id(&id) {
-        Some(game) => serde_json::to_value(launcher::install(game)).unwrap_or_default(),
+        Some(game) => {
+            let result = launcher::install(game);
+            if result.ok {
+                let _ = window.set_always_on_top(false);
+            }
+            serde_json::to_value(result).unwrap_or_default()
+        }
         None => serde_json::json!({
             "ok": false,
             "simulated": false,
@@ -70,23 +92,91 @@ fn install_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Va
     }
 }
 
+/// A integração com o Sunshine já está no apps.json local?
+fn overlay_installed() -> bool {
+    sunshine::find_apps_json(&config::home_dir())
+        .map(|path| sunshine::is_installed(&path))
+        .unwrap_or(false)
+}
+
+/// Config pública + estado real da integração com o Sunshine,
+/// para o ajuste refletir o que já está no apps.json ao abrir.
+fn config_payload(config: &Config) -> serde_json::Value {
+    let installed = overlay_installed();
+    let mut payload = config.public_json();
+    if let Some(map) = payload.as_object_mut() {
+        map.insert(
+            "moonlight_overlay".to_string(),
+            serde_json::Value::Bool(config.moonlight_overlay || installed),
+        );
+        map.insert(
+            "moonlight_overlay_installed".to_string(),
+            serde_json::Value::Bool(installed),
+        );
+    }
+    payload
+}
+
 /// Configuração pública, com a chave da Steam sempre mascarada.
 #[tauri::command]
 fn get_config(state: tauri::State<'_, AppState>) -> serde_json::Value {
-    state.library.lock().unwrap().config.public_json()
+    config_payload(&state.library.lock().unwrap().config)
 }
 
 /// Atualiza contas/caminhos (lista branca no núcleo) e persiste.
+/// Ligar/desligar "abrir por cima da Steam no Moonlight" grava a
+/// integração no apps.json do Sunshine local; se não der, a opção
+/// volta ao estado anterior e o erro volta para a interface.
 #[tauri::command]
 fn update_config(
     state: tauri::State<'_, AppState>,
     values: serde_json::Value,
 ) -> serde_json::Value {
     let mut library = state.library.lock().unwrap();
+    let was_on = library.config.moonlight_overlay || overlay_installed();
     library.config.update(&values);
+    let mut overlay_error: Option<String> = None;
+    let mut overlay_message: Option<String> = None;
+    if library.config.moonlight_overlay != was_on {
+        let result = match sunshine::find_apps_json(&config::home_dir()) {
+            Some(path) if library.config.moonlight_overlay => {
+                let exe = std::env::current_exe()
+                    .unwrap_or_else(|_| std::path::PathBuf::from("nexoplay"));
+                sunshine::enable(&path, &exe)
+            }
+            Some(path) => sunshine::disable(&path),
+            None => Err(
+                "Não encontrei o apps.json do Sunshine nesta máquina. \
+                 Abra o Sunshine uma vez e tente de novo."
+                    .to_string(),
+            ),
+        };
+        match result {
+            Ok(message) => overlay_message = Some(message),
+            Err(error) => {
+                library.config.moonlight_overlay = was_on;
+                overlay_error = Some(error);
+            }
+        }
+    }
     let _ = library.config.save();
     library.refresh();
-    library.config.public_json()
+    let mut payload = config_payload(&library.config);
+    if let Some(map) = payload.as_object_mut() {
+        if let Some(error) = overlay_error {
+            map.insert(
+                "moonlight_overlay_error".to_string(),
+                serde_json::Value::String(error),
+            );
+        }
+        if let Some(message) = overlay_message {
+            map.insert(
+                "moonlight_overlay_message".to_string(),
+                serde_json::Value::String(message),
+            );
+        }
+    }
+    payload
 }
 
 /// Traduz um botão do gilrs para o vocabulário do núcleo.
@@ -175,6 +265,12 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             spawn_gamepad_thread(app.handle().clone());
+            // Primeiro plano ao abrir (por cima da Steam); ao
+            // lançar um jogo, o always-on-top é solto.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_always_on_top(true);
+                let _ = window.set_focus();
+            }
             Ok(())
         })
         .manage(AppState {

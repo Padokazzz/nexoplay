@@ -15,3 +15,4 @@ pub mod launcher;
 pub mod library;
 pub mod models;
 pub mod sources;
+pub mod sunshine;

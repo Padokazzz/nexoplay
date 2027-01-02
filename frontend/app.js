@@ -192,6 +192,7 @@ function renderSettings() {
   $("#emulators").value = JSON.stringify(state.config.emulator_commands || {}, null, 2);
   $("#demo-mode").checked = Boolean(state.config.demo_mode);
   $("#show-steam-tools").checked = Boolean(state.config.show_steam_tools);
+  $("#moonlight-overlay").checked = Boolean(state.config.moonlight_overlay);
 }
 
 function renderAll() {
@@ -213,12 +214,13 @@ async function loadAll() {
 }
 
 async function saveConfig(values) {
-  await api("/api/config", {
+  const result = await api("/api/config", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(values),
   });
   await loadAll();
+  return result;
 }
 
 function showSection(name) {
@@ -435,13 +437,17 @@ $("#settings").addEventListener("submit", async (event) => {
     toast("JSON de emuladores inválido, nada foi salvo.");
     return;
   }
-  await saveConfig({
+  const result = await saveConfig({
     rom_dirs: $("#rom-dirs").value.split("\n").map((s) => s.trim()).filter(Boolean),
     emulator_commands: emulators,
     demo_mode: $("#demo-mode").checked,
     show_steam_tools: $("#show-steam-tools").checked,
+    moonlight_overlay: $("#moonlight-overlay").checked,
   });
-  toast("Ajustes salvos.");
+  toast(
+    (result && (result.moonlight_overlay_error || result.moonlight_overlay_message)) ||
+      "Ajustes salvos."
+  );
 });
 
 /* Foco inicial visível: o controle precisa de um ponto de partida
