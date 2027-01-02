@@ -1,0 +1,67 @@
+name: Release
+
+# Publica um release quando uma tag v* é enviada, ou manualmente
+# pela aba Actions. Gera os instaladores do app Tauri para Linux,
+# macOS e Windows, mais os artefatos da prova de conceito Python.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            args: ""
+          - os: macos-latest
+            args: "--target universal-apple-darwin"
+          - os: windows-latest
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Dependências gráficas do Linux (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Compilar e publicar instaladores
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "NexoPlay ${{ github.ref_name }}"
+          releaseBody: "Central de jogos estilo console: Steam, Heroic (Epic/GOG), Lutris (Ubisoft), Hydra e ROMs numa biblioteca única navegável por controle."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  python-poc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Gerar artefatos da prova de conceito
+        run: ./scripts/build_release.sh
+      - name: Anexar ao release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(cat VERSION)"
+          gh release upload "${{ github.ref_name }}" \
+            "dist/nexoplay-${VERSION}.tar.gz" \
+            "dist/nexoplay.pyz" \
+            "dist/SHA256SUMS" \
+            --clobber || echo "Release ainda não criado pelo job do app; artefatos ficam para a próxima execução."
