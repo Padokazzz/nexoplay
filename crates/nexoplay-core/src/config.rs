@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
 pub const EDITABLE_FIELDS: [&str; 9] = [
@@ -84,52 +84,126 @@ pub fn config_path() -> PathBuf {
     config_dir().join("config.json")
 }
 
-/// Caminho padrão da Steam por sistema operacional.
-fn default_steam_path() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        return "C:/Program Files (x86)/Steam".to_string();
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return "~/Library/Application Support/Steam".to_string();
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        "~/.steam/steam".to_string()
+/// Caminhos candidatos conhecidos de cada fonte, em ordem de
+/// preferência: instalação nativa do Linux, Flatpak, Snap, macOS e
+/// Windows. A detecção testa todos e usa o primeiro que existir,
+/// então o mesmo binário acha as fontes em qualquer dispositivo,
+/// sem o usuário configurar caminho na mão.
+pub fn steam_candidates() -> Vec<&'static str> {
+    vec![
+        "~/.local/share/Steam",
+        "~/.steam/steam",
+        "~/.steam/root",
+        "~/.var/app/com.valvesoftware.Steam/.local/share/Steam",
+        "~/snap/steam/common/.local/share/Steam",
+        "~/snap/steam/common/.steam/steam",
+        "~/Library/Application Support/Steam",
+        "C:/Program Files (x86)/Steam",
+        "C:/Program Files/Steam",
+    ]
+}
+
+pub fn heroic_candidates() -> Vec<&'static str> {
+    vec![
+        "~/.config/heroic",
+        "~/.var/app/com.heroicgameslauncher.hgl/config/heroic",
+        "~/snap/heroic/common/.config/heroic",
+        "~/Library/Application Support/heroic",
+        "~/AppData/Roaming/heroic",
+    ]
+}
+
+pub fn lutris_candidates() -> Vec<&'static str> {
+    vec![
+        "~/.local/share/lutris",
+        "~/.var/app/net.lutris.Lutris/data/lutris",
+        "~/snap/lutris/common/.local/share/lutris",
+    ]
+}
+
+pub fn hydra_candidates() -> Vec<&'static str> {
+    vec![
+        "~/.config/hydra",
+        "~/.var/app/gg.hydralauncher.Hydra/config/hydra",
+        "~/snap/hydra/common/.config/hydra",
+        "~/Library/Application Support/hydra",
+        "~/AppData/Roaming/hydra",
+    ]
+}
+
+/// Pastas de ROMs comuns (EmuDeck e convenções usuais). Todas as que
+/// existirem entram na lista, sem duplicar.
+pub fn rom_candidates() -> Vec<&'static str> {
+    vec![
+        "~/Emulation/roms",
+        "~/ROMs",
+        "~/roms",
+        "~/Games/ROMs",
+        "~/Games/roms",
+        "~/Documents/ROMs",
+        "C:/Emulation/roms",
+        "D:/Emulation/roms",
+    ]
+}
+
+/// Expande `~` usando um diretório pessoal explícito (injeção p/ testes).
+pub fn expand_with_home(home: &Path, value: &str) -> PathBuf {
+    if let Some(rest) = value.strip_prefix("~/") {
+        home.join(rest)
+    } else if value == "~" {
+        home.to_path_buf()
+    } else {
+        PathBuf::from(value)
     }
 }
 
-/// Caminho padrão do Heroic por sistema operacional.
-fn default_heroic_path() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        return "~/AppData/Roaming/heroic".to_string();
+/// Escolhe o caminho de uma fonte: o configurado pelo usuário, se
+/// existir, tem prioridade e nunca é sobrescrito; senão, o primeiro
+/// candidato que existir; se nenhum existir, mantém o configurado
+/// (ou o primeiro candidato, quando não há configurado).
+pub fn select_candidate(
+    configured: &str,
+    candidates: &[&str],
+    home: &Path,
+) -> String {
+    if !configured.is_empty() && expand_with_home(home, configured).is_dir() {
+        return configured.to_string();
     }
-    #[cfg(target_os = "macos")]
-    {
-        return "~/Library/Application Support/heroic".to_string();
+    for candidate in candidates {
+        if expand_with_home(home, candidate).is_dir() {
+            return (*candidate).to_string();
+        }
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        "~/.config/heroic".to_string()
+    if configured.is_empty() {
+        candidates.first().copied().unwrap_or_default().to_string()
+    } else {
+        configured.to_string()
     }
 }
 
-/// Caminho padrão do Hydra por sistema operacional.
-fn default_hydra_path() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        return "~/AppData/Roaming/hydra".to_string();
+/// Soma às pastas configuradas as pastas comuns que existirem,
+/// sem duplicar (comparando o caminho expandido).
+pub fn merge_rom_dirs(configured: &[String], candidates: &[&str], home: &Path) -> Vec<String> {
+    let mut result: Vec<String> = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+    for dir in configured {
+        let expanded = expand_with_home(home, dir);
+        if !seen.contains(&expanded) {
+            seen.push(expanded);
+            result.push(dir.clone());
+        }
     }
-    #[cfg(target_os = "macos")]
-    {
-        return "~/Library/Application Support/hydra".to_string();
+    for candidate in candidates {
+        let expanded = expand_with_home(home, candidate);
+        if expanded.is_dir() && !seen.contains(&expanded) {
+            seen.push(expanded);
+            result.push((*candidate).to_string());
+        }
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        "~/.config/hydra".to_string()
+    if result.is_empty() {
+        result.push("~/Emulation/roms".to_string());
     }
+    result
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,18 +222,19 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self {
+        let mut config = Self {
             steam_id: String::new(),
             steam_api_key: String::new(),
-            steam_path: default_steam_path(),
-            heroic_path: default_heroic_path(),
-            // Lutris é Linux; nos demais sistemas a fonte só fica vazia.
-            lutris_path: "~/.local/share/lutris".to_string(),
-            hydra_path: default_hydra_path(),
-            rom_dirs: vec!["~/Emulation/roms".to_string()],
+            steam_path: String::new(),
+            heroic_path: String::new(),
+            lutris_path: String::new(),
+            hydra_path: String::new(),
+            rom_dirs: Vec::new(),
             emulator_commands: default_emulators(),
             demo_mode: false,
-        }
+        };
+        config.detect_sources(&home_dir());
+        config
     }
 }
 
@@ -185,7 +260,24 @@ impl Config {
                 }
             }
         }
-        serde_json::from_value(serde_json::Value::Object(filtered)).unwrap_or_default()
+        let mut config: Config =
+            serde_json::from_value(serde_json::Value::Object(filtered)).unwrap_or_default();
+        // Caminho salvo que não existe mais (ex.: default antigo, ou a
+        // fonte virou Flatpak) é substituído pelo detectado; caminho
+        // do usuário que existe nunca é sobrescrito.
+        config.detect_sources(&home_dir());
+        config
+    }
+
+    /// Detecta automaticamente onde cada fonte está neste dispositivo,
+    /// testando os caminhos candidatos conhecidos de cada sistema e
+    /// formato de instalação (nativo, Flatpak, Snap, macOS, Windows).
+    pub fn detect_sources(&mut self, home: &Path) {
+        self.steam_path = select_candidate(&self.steam_path, &steam_candidates(), home);
+        self.heroic_path = select_candidate(&self.heroic_path, &heroic_candidates(), home);
+        self.lutris_path = select_candidate(&self.lutris_path, &lutris_candidates(), home);
+        self.hydra_path = select_candidate(&self.hydra_path, &hydra_candidates(), home);
+        self.rom_dirs = merge_rom_dirs(&self.rom_dirs, &rom_candidates(), home);
     }
 
     /// Salva com permissão 600 onde o sistema permite (Unix).
@@ -226,6 +318,9 @@ impl Config {
         if let Ok(updated) = serde_json::from_value::<Config>(current) {
             *self = updated;
         }
+        // Campo limpo ou apontando para onde não existe volta a ser
+        // detectado automaticamente neste dispositivo.
+        self.detect_sources(&home_dir());
     }
 
     /// Representação segura para a interface: chave sempre mascarada.
@@ -244,13 +339,7 @@ impl Config {
 
     /// Expande `~` inicial para o diretório pessoal.
     pub fn expand(&self, value: &str) -> PathBuf {
-        if let Some(rest) = value.strip_prefix("~/") {
-            home_dir().join(rest)
-        } else if value == "~" {
-            home_dir()
-        } else {
-            PathBuf::from(value)
-        }
+        expand_with_home(&home_dir(), value)
     }
 }
 
@@ -282,5 +371,79 @@ mod tests {
         let config = Config::default();
         assert_eq!(config.expand("~/Emulation/roms"), home_dir().join("Emulation/roms"));
         assert_eq!(config.expand("/tmp/x"), PathBuf::from("/tmp/x"));
+    }
+    fn temp_home(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "nexoplay-config-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn detecta_flatpak_do_heroic_e_do_lutris() {
+        let home = temp_home("flatpak");
+        std::fs::create_dir_all(
+            home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"),
+        )
+        .unwrap();
+        std::fs::create_dir_all(home.join(".var/app/net.lutris.Lutris/data/lutris")).unwrap();
+        let mut config = Config {
+            steam_path: String::new(),
+            heroic_path: String::new(),
+            lutris_path: String::new(),
+            hydra_path: String::new(),
+            rom_dirs: Vec::new(),
+            ..Config::default()
+        };
+        config.detect_sources(&home);
+        assert_eq!(
+            config.heroic_path,
+            "~/.var/app/com.heroicgameslauncher.hgl/config/heroic"
+        );
+        assert_eq!(config.lutris_path, "~/.var/app/net.lutris.Lutris/data/lutris");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn caminho_do_usuario_que_existe_nunca_e_sobrescrito() {
+        let home = temp_home("prioridade");
+        std::fs::create_dir_all(home.join("minha-steam")).unwrap();
+        std::fs::create_dir_all(home.join(".local/share/Steam")).unwrap();
+        let chosen = select_candidate("~/minha-steam", &steam_candidates(), &home);
+        assert_eq!(chosen, "~/minha-steam");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn caminho_salvo_inexistente_cai_para_o_candidato() {
+        let home = temp_home("inexistente");
+        std::fs::create_dir_all(home.join(".config/heroic")).unwrap();
+        let chosen = select_candidate("~/.config/heroic-antigo", &heroic_candidates(), &home);
+        assert_eq!(chosen, "~/.config/heroic");
+        // Sem nenhum candidato no disco, mantém o configurado.
+        let home2 = temp_home("vazio");
+        assert_eq!(
+            select_candidate("~/onde/eu/quero", &heroic_candidates(), &home2),
+            "~/onde/eu/quero"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&home2);
+    }
+
+    #[test]
+    fn roms_soma_pastas_existentes_sem_duplicar() {
+        let home = temp_home("roms");
+        std::fs::create_dir_all(home.join("Emulation/roms")).unwrap();
+        std::fs::create_dir_all(home.join("ROMs")).unwrap();
+        let dirs = merge_rom_dirs(
+            &["~/Emulation/roms".to_string()],
+            &rom_candidates(),
+            &home,
+        );
+        assert_eq!(dirs, vec!["~/Emulation/roms".to_string(), "~/ROMs".to_string()]);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }
