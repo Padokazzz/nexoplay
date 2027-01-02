@@ -1,0 +1,150 @@
+//! Testes de integração do núcleo: monta uma "casa" falsa com dados
+//! locais de Steam, Heroic, Lutris, Hydra e ROMs e confere a
+//! biblioteca unificada, o resumo e a abertura simulada.
+
+use nexoplay_core::config::Config;
+use nexoplay_core::launcher;
+use nexoplay_core::library::Library;
+use std::path::PathBuf;
+
+fn fixture_home(nome: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("nexoplay-it-{}-{nome}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+
+    // Steam: uma biblioteca extra via libraryfolders.vdf + manifesto.
+    let steamapps = root.join("steam/steamapps");
+    std::fs::create_dir_all(&steamapps).unwrap();
+    std::fs::write(
+        steamapps.join("libraryfolders.vdf"),
+        "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"STEAM_ROOT\"\n\t}\n}",
+    )
+    .unwrap();
+    std::fs::write(
+        steamapps.join("appmanifest_440.acf"),
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"440\"\n\t\"name\"\t\t\"Team Fortress 2\"\n}",
+    )
+    .unwrap();
+
+    // Heroic: biblioteca Epic com um instalado e um não instalado.
+    let heroic = root.join("heroic/store_cache");
+    std::fs::create_dir_all(&heroic).unwrap();
+    std::fs::write(
+        heroic.join("legendary_library.json"),
+        r#"{"library": [
+            {"app_name": "abc", "title": "Alan Wake 2", "is_installed": false},
+            {"app_name": "def", "title": "Control", "is_installed": true}
+        ]}"#,
+    )
+    .unwrap();
+
+    // Lutris: pga.db somente leitura com um jogo Ubisoft.
+    let lutris = root.join("lutris");
+    std::fs::create_dir_all(&lutris).unwrap();
+    {
+        let conn = rusqlite::Connection::open(lutris.join("pga.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE games (name TEXT, slug TEXT, installed INTEGER, runner TEXT, playtime REAL, lastplayed INTEGER);
+             INSERT INTO games VALUES ('Far Cry 6', 'far-cry-6', 1, 'ubisoft', 2.5, 1700000000);",
+        )
+        .unwrap();
+    }
+
+    // Hydra: JSON aninhado com download concluído.
+    let hydra = root.join("hydra");
+    std::fs::create_dir_all(&hydra).unwrap();
+    std::fs::write(
+        hydra.join("library.json"),
+        r#"{"games": [{"title": "The Witcher 3", "objectId": "w3", "downloaded": true}]}"#,
+    )
+    .unwrap();
+
+    // ROMs: pasta por console no padrão EmuDeck.
+    let ps2 = root.join("roms/ps2");
+    std::fs::create_dir_all(&ps2).unwrap();
+    std::fs::write(ps2.join("God of War II (USA).iso"), b"iso").unwrap();
+    std::fs::write(ps2.join("leia-me.txt"), b"ignorar").unwrap();
+
+    root
+}
+
+fn config_for(root: &PathBuf) -> Config {
+    let mut config = Config::default();
+    config.steam_path = root.join("steam").to_string_lossy().to_string();
+    config.heroic_path = root.join("heroic").to_string_lossy().to_string();
+    config.lutris_path = root.join("lutris").to_string_lossy().to_string();
+    config.hydra_path = root.join("hydra").to_string_lossy().to_string();
+    config.rom_dirs = vec![root.join("roms").to_string_lossy().to_string()];
+    config
+}
+
+#[test]
+fn biblioteca_unifica_as_cinco_fontes() {
+    let root = fixture_home("biblioteca");
+    let library = Library::new(config_for(&root));
+    assert!(!library.is_demo);
+    assert_eq!(library.games.len(), 6, "jogos: {:?}", library.games);
+
+    let steam = library.by_id("steam:440").expect("steam presente");
+    assert!(steam.installed);
+    assert_eq!(steam.launch_command, vec!["steam", "-applaunch", "440"]);
+
+    let heroic = library.by_id("heroic:epic:abc").expect("heroic presente");
+    assert!(!heroic.installed, "navegar sem instalar");
+    assert!(heroic.launch_command.join(" ").contains("heroic://launch"));
+
+    let lutris = library.by_id("lutris:far-cry-6").expect("lutris presente");
+    assert!(lutris.installed);
+    assert_eq!(lutris.playtime_minutes, 150);
+
+    let hydra = library.by_id("hydra:w3").expect("hydra presente");
+    assert!(hydra.installed);
+
+    let rom = library
+        .games
+        .iter()
+        .find(|g| g.source == "roms")
+        .expect("rom presente");
+    assert_eq!(rom.title, "God of War II");
+    assert_eq!(rom.platform, "PlayStation 2");
+    assert!(rom.launch_command[0].contains("pcsx2"));
+
+    let summary = library.summary();
+    assert_eq!(summary["total"], 6);
+    assert_eq!(summary["sources"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn sem_fontes_cai_para_demonstracao_rotulada() {
+    let mut config = Config::default();
+    config.steam_path = "/nao/existe".to_string();
+    config.heroic_path = "/nao/existe".to_string();
+    config.lutris_path = "/nao/existe".to_string();
+    config.hydra_path = "/nao/existe".to_string();
+    config.rom_dirs = vec!["/nao/existe".to_string()];
+    let library = Library::new(config);
+    assert!(library.is_demo);
+    assert_eq!(library.games.len(), 12);
+    let result = launcher::launch(&library.games[0]);
+    assert!(result.ok && result.simulated);
+}
+
+#[test]
+fn config_roundtrip_com_permissao_e_mascara() {
+    let root = fixture_home("config");
+    let path = root.join("config.json");
+    let mut config = config_for(&root);
+    config.steam_id = "7656119".to_string();
+    config.steam_api_key = "chave-secreta".to_string();
+    config.save_to(&path).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    let loaded = Config::load_from(&path);
+    assert_eq!(loaded.steam_id, "7656119");
+    assert_eq!(loaded.public_json()["steam_api_key"], "********");
+}

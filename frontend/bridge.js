@@ -1,0 +1,52 @@
+"use strict";
+/* Ponte entre a interface e o núcleo.
+   Dentro do app Tauri, as chamadas viram comandos Rust
+   (get_library, launch_game...). Fora dele (servidor Python da
+   v0.1.0 ou navegador), cai para a API HTTP /api/*. O contrato é o
+   mesmo nos dois caminhos. */
+
+const ROUTES = {
+  "GET /api/games": { command: "get_library" },
+  "POST /api/refresh": { command: "refresh_library" },
+  "GET /api/config": { command: "get_config" },
+  "POST /api/config": {
+    command: "update_config",
+    args: (body) => ({ values: body || {} }),
+  },
+  "POST /api/launch": {
+    command: "launch_game",
+    args: (body) => ({ id: (body && body.id) || "" }),
+  },
+};
+
+function routeFor(path, options) {
+  const method = ((options && options.method) || "GET").toUpperCase();
+  return ROUTES[`${method} ${path}`] || null;
+}
+
+function bodyOf(options) {
+  if (!options || !options.body) return null;
+  try {
+    return JSON.parse(options.body);
+  } catch {
+    return null;
+  }
+}
+
+async function api(path, options) {
+  const invoke =
+    typeof window !== "undefined" &&
+    window.__TAURI__ &&
+    window.__TAURI__.core &&
+    window.__TAURI__.core.invoke;
+  const route = routeFor(path, options);
+  if (invoke && route) {
+    return invoke(route.command, route.args ? route.args(bodyOf(options)) : {});
+  }
+  const response = await fetch(path, options);
+  return response.json();
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { ROUTES, routeFor, bodyOf };
+}
