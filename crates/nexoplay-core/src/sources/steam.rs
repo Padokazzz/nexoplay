@@ -309,6 +309,15 @@ pub fn installed_games(steam_root: &Path) -> BTreeMap<String, Game> {
             let downloading = flags & (256 | 1024 | 262144 | 524288 | 1048576 | 2097152 | 4194304) != 0;
             let mut game = steam_game(appid, name, flags & 4 != 0 && !downloading);
             game.size_bytes = data.get("sizeondisk").and_then(|v| v.parse().ok());
+            // Pasta de instalação: acompanhar o jogo aberto e
+            // voltar ao NexoPlay quando ele fechar.
+            if let Some(installdir) = data.get("installdir").filter(|d| !d.is_empty()) {
+                game.local_path = apps
+                    .join("common")
+                    .join(installdir)
+                    .to_string_lossy()
+                    .to_string();
+            }
             if downloading {
                 game.set_activity(Activity::new(
                     "downloading",
@@ -388,6 +397,7 @@ pub fn merge(owned: BTreeMap<String, Game>, installed: BTreeMap<String, Game>) -
                 existing.downloading = game.downloading;
                 existing.activity = game.activity;
                 existing.size_bytes = game.size_bytes;
+                existing.local_path = game.local_path;
             }
             None => {
                 merged.insert(appid, game);

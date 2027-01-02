@@ -14,6 +14,10 @@ pub struct LaunchResult {
     pub simulated: bool,
     pub message: String,
     pub command: String,
+    /// PID do processo lançado, para acompanhar o jogo fechar
+    /// (ROM/emulador é filho direto). Nunca serializado.
+    #[serde(skip)]
+    pub pid: Option<u32>,
 }
 
 pub fn launch(game: &Game) -> LaunchResult {
@@ -24,6 +28,7 @@ pub fn launch(game: &Game) -> LaunchResult {
             simulated: true,
             message: format!("Demonstração: '{}' seria aberto agora.", game.title),
             command,
+            pid: None,
         };
     }
     if game.launch_command.is_empty() {
@@ -32,6 +37,7 @@ pub fn launch(game: &Game) -> LaunchResult {
             simulated: false,
             message: "Este jogo não tem comando de abertura.".to_string(),
             command,
+            pid: None,
         };
     }
     if std::env::var("NEXOPLAY_DRY_RUN").as_deref() == Ok("1") {
@@ -40,6 +46,7 @@ pub fn launch(game: &Game) -> LaunchResult {
             simulated: true,
             message: format!("Modo de teste: '{}' seria aberto agora.", game.title),
             command,
+            pid: None,
         };
     }
     spawn(&game.launch_command, &format!("Abrindo '{}'...", game.title), &game.title)
@@ -57,17 +64,19 @@ fn spawn(argv: &[String], success: &str, title: &str) -> LaunchResult {
         cmd.process_group(0);
     }
     match cmd.spawn() {
-        Ok(_) => LaunchResult {
+        Ok(child) => LaunchResult {
             ok: true,
             simulated: false,
             message: success.to_string(),
             command,
+            pid: Some(child.id()),
         },
         Err(error) => LaunchResult {
             ok: false,
             simulated: false,
             message: format!("Não consegui executar para '{title}': {error}"),
             command,
+            pid: None,
         },
     }
 }
@@ -99,6 +108,7 @@ pub fn install(game: &Game) -> LaunchResult {
             simulated: true,
             message: format!("Demonstração: '{}' seria baixado agora.", game.title),
             command,
+            pid: None,
         };
     }
     if game.installed || game.source == "roms" {
@@ -107,6 +117,7 @@ pub fn install(game: &Game) -> LaunchResult {
             simulated: false,
             message: format!("'{}' já está instalado.", game.title),
             command,
+            pid: None,
         };
     }
     if game.downloading {
@@ -115,6 +126,7 @@ pub fn install(game: &Game) -> LaunchResult {
             simulated: false,
             message: format!("'{}' já está baixando. Sincronize para atualizar.", game.title),
             command,
+            pid: None,
         };
     }
     if game.install_command.is_empty() {
@@ -129,6 +141,7 @@ pub fn install(game: &Game) -> LaunchResult {
             simulated: false,
             message: format!("A instalação de '{}' é feita {onde}; não há instalador conhecido aqui.", game.title),
             command,
+            pid: None,
         };
     }
     if std::env::var("NEXOPLAY_DRY_RUN").as_deref() == Ok("1") {
@@ -137,6 +150,7 @@ pub fn install(game: &Game) -> LaunchResult {
             simulated: true,
             message: format!("Modo de teste: {}", install_message(game)),
             command,
+            pid: None,
         };
     }
     spawn(&game.install_command, &install_message(game), &game.title)
@@ -189,6 +203,7 @@ pub fn uninstall(
             simulated: false,
             message: format!("Confirme para apagar '{}'. Nada foi apagado.", game.title),
             command,
+            pid: None,
         };
     }
     if game.id.starts_with("demo:") {
@@ -197,6 +212,7 @@ pub fn uninstall(
             simulated: true,
             message: format!("Demonstração: '{}' seria apagado agora.", game.title),
             command,
+            pid: None,
         };
     }
     if !game.can_uninstall() {
@@ -205,6 +221,7 @@ pub fn uninstall(
             simulated: false,
             message: format!("'{}' não está instalado.", game.title),
             command,
+            pid: None,
         };
     }
     if game.source == "roms" {
@@ -219,6 +236,7 @@ pub fn uninstall(
                 game.title
             ),
             command,
+            pid: None,
         };
     }
     if std::env::var("NEXOPLAY_DRY_RUN").as_deref() == Ok("1") {
@@ -227,6 +245,7 @@ pub fn uninstall(
             simulated: true,
             message: format!("Modo de teste: {}", uninstall_message(game)),
             command,
+            pid: None,
         };
     }
     spawn(&game.uninstall_command, &uninstall_message(game), &game.title)
@@ -238,6 +257,7 @@ fn delete_rom(game: &Game, rom_dirs: &[std::path::PathBuf]) -> LaunchResult {
         simulated: false,
         message,
         command: String::new(),
+        pid: None,
     };
     if game.local_path.is_empty() {
         return fail(format!("Não sei onde está o arquivo de '{}'.", game.title));
@@ -264,6 +284,7 @@ fn delete_rom(game: &Game, rom_dirs: &[std::path::PathBuf]) -> LaunchResult {
             simulated: true,
             message: format!("Modo de teste: '{}' seria apagado agora.", game.title),
             command: String::new(),
+            pid: None,
         };
     }
     match std::fs::remove_file(&file) {
@@ -278,6 +299,7 @@ fn delete_rom(game: &Game, rom_dirs: &[std::path::PathBuf]) -> LaunchResult {
                     .unwrap_or_default()
             ),
             command: String::new(),
+            pid: None,
         },
         Err(error) => fail(format!("Não consegui apagar '{}': {error}", game.title)),
     }

@@ -186,6 +186,8 @@ pub fn discover(config: &Config) -> Vec<Game> {
     let mut installed_ids: HashSet<String> = HashSet::new();
     let mut installed_sizes: std::collections::HashMap<String, u64> =
         std::collections::HashMap::new();
+    let mut installed_paths: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for relative in INSTALLED_FILES {
         for entry in entries(load_json(&root.join(relative))) {
             let app_name = text_field(&entry, &["app_name", "appName"]);
@@ -195,6 +197,14 @@ pub fn discover(config: &Config) -> Vec<Game> {
                     .find_map(|k| entry.get(k).and_then(|v| v.as_u64()))
                 {
                     installed_sizes.insert(app_name.clone(), size);
+                }
+                // Pasta de instalação: acompanhar o jogo aberto.
+                let path = text_field(
+                    &entry,
+                    &["install_path", "installPath", "path", "executable"],
+                );
+                if !path.is_empty() {
+                    installed_paths.insert(app_name.clone(), path);
                 }
                 installed_ids.insert(app_name);
             }
@@ -242,6 +252,9 @@ pub fn discover(config: &Config) -> Vec<Game> {
                 game.set_activity(Activity::new("downloading", percent));
             }
             if game.installed {
+                if let Some(path) = installed_paths.get(&app_name) {
+                    game.local_path = path.clone();
+                }
                 game.uninstall_command = uninstall_command(&root, store, &app_name);
                 game.size_bytes = installed_sizes.get(&app_name).copied().or_else(|| {
                     ["install_size", "size", "disk_size"]

@@ -1,7 +1,8 @@
 "use strict";
 /* NexoPlay — interface de console.
-   Navegação por mouse, toque, teclado (setas/WASD, Enter, Esc, Q/E)
-   e controle (Gamepad API: direcional, A, B, LB/RB). */
+   Navegação por mouse, toque, teclado (setas/WASD, Enter, Esc, Q/E,
+   Home) e controle (direcional, A, B, LB/RB e Guide ou Select+Start
+   para voltar ao NexoPlay, como o botão Home dos consoles). */
 
 const state = {
   games: [],
@@ -427,7 +428,8 @@ document.addEventListener("keydown", (event) => {
     arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0],
     arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
   };
-  if (moves[key]) { event.preventDefault(); moveFocus(...moves[key]); }
+  if (key === "home") { event.preventDefault(); returnToLibrary(); }
+  else if (moves[key]) { event.preventDefault(); moveFocus(...moves[key]); }
   else if (key === "q") cycleSection(-1);
   else if (key === "e") cycleSection(1);
 });
@@ -437,6 +439,25 @@ document.addEventListener("keydown", (event) => {
    "gamepad-nav". A Gamepad API fica de reserva (navegador, ou se o
    nativo falhar); se as duas dispararem juntas, a duplicata da
    outra fonte dentro da janela é descartada. */
+/* Voltar ao NexoPlay (Guide/Home ou Select+Start, e ao fechar
+   o jogo): biblioteca na frente, foco no card do jogo. */
+function returnToLibrary(gameId) {
+  if (!$("#confirm").hidden) closeConfirm();
+  $("#detail").hidden = true;
+  state.detailGame = null;
+  showSection("inicio");
+  const id = gameId || state.lastFocusedId;
+  if (id) state.lastFocusedId = id;
+  const card = id && document.querySelector(
+    `.game-card[data-game-id="${CSS.escape(id)}"]`);
+  if (card) {
+    card.focus();
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } else {
+    ensureInitialFocus();
+  }
+}
+
 const NAV_ACTIONS = {
   left: () => moveFocus(-1, 0),
   right: () => moveFocus(1, 0),
@@ -450,6 +471,7 @@ const NAV_ACTIONS = {
   back: () => { if (!$("#confirm").hidden) closeConfirm(); else closeDetail(); },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
+  home: () => returnToLibrary(),
 };
 
 let lastNav = { action: null, source: null, at: 0 };
@@ -468,6 +490,16 @@ function handleNavAction(action, source) {
 if (window.__TAURI__ && window.__TAURI__.event) {
   window.__TAURI__.event.listen("gamepad-nav", (event) => {
     handleNavAction(event.payload, "native");
+  });
+  // O jogo fechou: a casca já trouxe a janela para a frente;
+  // aqui sincroniza e devolve o foco ao card dele.
+  window.__TAURI__.event.listen("game-returned", async (event) => {
+    const id = event.payload && event.payload.id;
+    try { await loadAll(); } catch { /* grade atual continua */ }
+    returnToLibrary(id);
+    if (event.payload && event.payload.title) {
+      toast(`Voltou ao NexoPlay.`);
+    }
   });
 }
 
@@ -488,6 +520,7 @@ setInterval(() => {
   edge("back", pressed(1));
   edge("prev-section", pressed(4));
   edge("next-section", pressed(5));
+  edge("home", pressed(16) || (pressed(8) && pressed(9)));
 }, 90);
 
 document.querySelectorAll(".menu-item").forEach((item) => {

@@ -107,6 +107,10 @@ pub fn discover(config: &Config) -> Vec<Game> {
                 .any(|k| entry.get(k).and_then(|v| v.as_bool()).unwrap_or(false));
             if let Some(existing) = games.get_mut(&object_id) {
                 existing.installed = existing.installed || downloaded;
+                let exe = super::text_field(&entry, &["executablePath"]);
+                if existing.local_path.is_empty() && !exe.is_empty() {
+                    existing.local_path = exe;
+                }
                 if downloading && !existing.installed {
                     existing.set_activity(Activity::new("downloading", None));
                 }
@@ -132,6 +136,7 @@ pub fn discover(config: &Config) -> Vec<Game> {
                 "--launch".to_string(),
                 object_id.clone(),
             ];
+            game.local_path = super::text_field(&entry, &["executablePath"]);
             if game.installed {
                 game.uninstall_command = vec!["hydra".to_string()];
                 game.size_bytes = ["size", "downloadSize", "fileSize"]

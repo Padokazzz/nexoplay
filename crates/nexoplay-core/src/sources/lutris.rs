@@ -21,21 +21,26 @@ pub fn discover(config: &Config) -> Vec<Game> {
     ) else {
         return Vec::new();
     };
-    // installer_slug existe nas versões atuais; sem ele, cai para
-    // a consulta básica e a instalação fica só pelo Lutris.
-    let with_installer = connection.prepare(
-        "SELECT name, slug, installed, runner, playtime, lastplayed, installer_slug \
+    // installer_slug e directory existem nas versões atuais;
+    // sem eles, cai para consultas mais básicas (instalação só
+    // pelo Lutris, sem acompanhar o jogo aberto pelo caminho).
+    let queries = [
+        "SELECT name, slug, installed, runner, playtime, lastplayed, installer_slug, directory \
          FROM games WHERE name IS NOT NULL AND slug IS NOT NULL",
-    );
-    let mut statement = match with_installer {
-        Ok(statement) => statement,
-        Err(_) => match connection.prepare(
-            "SELECT name, slug, installed, runner, playtime, lastplayed, NULL \
-             FROM games WHERE name IS NOT NULL AND slug IS NOT NULL",
-        ) {
-            Ok(statement) => statement,
-            Err(_) => return Vec::new(),
-        },
+        "SELECT name, slug, installed, runner, playtime, lastplayed, installer_slug, NULL \
+         FROM games WHERE name IS NOT NULL AND slug IS NOT NULL",
+        "SELECT name, slug, installed, runner, playtime, lastplayed, NULL, NULL \
+         FROM games WHERE name IS NOT NULL AND slug IS NOT NULL",
+    ];
+    let mut statement = None;
+    for query in queries {
+        if let Ok(prepared) = connection.prepare(query) {
+            statement = Some(prepared);
+            break;
+        }
+    }
+    let Some(mut statement) = statement else {
+        return Vec::new();
     };
     let rows = statement.query_map([], |row| {
         Ok((
@@ -46,6 +51,7 @@ pub fn discover(config: &Config) -> Vec<Game> {
             row.get::<_, Option<f64>>(4)?,
             row.get::<_, Option<i64>>(5)?,
             row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
         ))
     });
     let Ok(rows) = rows else {
@@ -53,7 +59,7 @@ pub fn discover(config: &Config) -> Vec<Game> {
     };
     let mut games = Vec::new();
     for row in rows.flatten() {
-        let (name, slug, installed, runner, playtime, lastplayed, installer_slug) = row;
+        let (name, slug, installed, runner, playtime, lastplayed, installer_slug, directory) = row;
         let mut game = Game::new(format!("lutris:{slug}"), name, "lutris");
         game.installed = installed.unwrap_or(0) != 0;
         game.launch_command = vec!["lutris".to_string(), format!("lutris:rungame/{slug}")];
@@ -64,6 +70,8 @@ pub fn discover(config: &Config) -> Vec<Game> {
             }
         }
         if game.installed {
+            // Pasta do jogo: acompanhar aberto/fechou.
+            game.local_path = directory.unwrap_or_default();
             // Sem URI de desinstalação documentada no Lutris:
             // reserva honesta é abrir o Lutris para confirmar lá.
             game.uninstall_command = vec!["lutris".to_string()];

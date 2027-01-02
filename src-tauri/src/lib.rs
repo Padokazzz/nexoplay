@@ -9,13 +9,84 @@ use nexoplay_core::config::Config;
 use nexoplay_core::gamepad::{NavAction, PadAxis, PadButton, PadMapper};
 use nexoplay_core::launcher;
 use nexoplay_core::library::Library;
+use nexoplay_core::session::{self, SessionEvent, SessionTracker, WatchStrategy};
 use nexoplay_core::{config, sunshine};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 
 struct AppState {
     library: Mutex<Library>,
+    /// Geração do acompanhamento de sessão: lançar outro jogo
+    /// aposenta o vigia anterior.
+    session_generation: AtomicU64,
+}
+
+/// Traz o NexoPlay para a frente, como o botão Home de um
+/// console: mostra, desminimiza, reaplica o primeiro plano e
+/// foca. Usado pelo atalho no controle e ao fechar o jogo.
+fn bring_to_front(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_always_on_top(true);
+        let _ = window.set_focus();
+    }
+}
+
+/// Acompanha o jogo lançado e, quando ele fechar, volta ao
+/// NexoPlay com foco no card dele. Sem roubar foco enquanto o
+/// jogo estiver aberto; se a fonte não deixar detectar, desiste
+/// em silêncio e vale o atalho manual (Guide ou Select+Start).
+fn spawn_session_watcher(
+    app: tauri::AppHandle,
+    generation: u64,
+    game_id: String,
+    title: String,
+    strategy: WatchStrategy,
+    child_pid: Option<u32>,
+) {
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        let mut tracker = SessionTracker::new(game_id.clone(), 0);
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let state = app.state::<AppState>();
+            if state.session_generation.load(Ordering::SeqCst) != generation {
+                return; // outro jogo foi lançado: vigia aposentado
+            }
+            let mut running = session::is_running(&strategy, child_pid);
+            if running != Some(true) {
+                // Steam preparando shaders ainda é "abrindo":
+                // conta como jogo a caminho, não como fechado.
+                if let Ok(library) = state.library.lock() {
+                    if let Some(game) = library.by_id(&game_id) {
+                        if game.activity.state == "preparing_shaders" {
+                            running = Some(true);
+                        }
+                    }
+                }
+            }
+            match tracker.observe(running, start.elapsed().as_millis() as u64) {
+                SessionEvent::Finished => {
+                    if let Ok(mut library) = state.library.lock() {
+                        // Recentes/tempo: uso real até o fechamento.
+                        library.record_play(&game_id);
+                        library.refresh();
+                    }
+                    bring_to_front(&app);
+                    let _ = app.emit(
+                        "game-returned",
+                        serde_json::json!({ "id": game_id, "title": title }),
+                    );
+                    return;
+                }
+                SessionEvent::Expired => return,
+                _ => {}
+            }
+        }
+    });
 }
 
 /// Biblioteca unificada + resumo por fonte (GET /api/games da v0.1.0).
@@ -89,6 +160,7 @@ fn uninstall_game(
 /// Abre um jogo pelo id; o comando é o que a fonte montou no núcleo.
 #[tauri::command]
 fn launch_game(
+    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AppState>,
     id: String,
@@ -100,10 +172,21 @@ fn launch_game(
             if result.ok {
                 library.mark_pending(&id, "launching");
                 library.record_play(&id);
-            }
-            if result.ok {
                 // O jogo precisa conseguir ficar na frente.
                 let _ = window.set_always_on_top(false);
+                if !result.simulated {
+                    // Ao fechar o jogo, volta ao NexoPlay.
+                    let generation =
+                        state.session_generation.fetch_add(1, Ordering::SeqCst) + 1;
+                    spawn_session_watcher(
+                        app,
+                        generation,
+                        game.id.clone(),
+                        game.title.clone(),
+                        session::strategy_for(&game),
+                        result.pid,
+                    );
+                }
             }
             serde_json::to_value(result).unwrap_or_default()
         }
@@ -250,6 +333,11 @@ fn pad_button(button: gilrs::Button) -> Option<PadButton> {
         Button::RightTrigger => Some(PadButton::RightBumper),
         Button::LeftTrigger2 => Some(PadButton::LeftTrigger),
         Button::RightTrigger2 => Some(PadButton::RightTrigger),
+        // Guide/Home/Xbox volta ao NexoPlay; Select+Start juntos
+        // são a reserva quando o Guide é interceptado.
+        Button::Mode => Some(PadButton::Guide),
+        Button::Select => Some(PadButton::Select),
+        Button::Start => Some(PadButton::Start),
         _ => None,
     }
 }
@@ -273,6 +361,11 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
         let mut trigger_down = (false, false);
         let emit = |app: &tauri::AppHandle, actions: Vec<NavAction>| {
             for action in actions {
+                if action == NavAction::Home {
+                    // A janela pode estar atrás do jogo: quem
+                    // traz para a frente é a casca, não a tela.
+                    bring_to_front(app);
+                }
                 let _ = app.emit("gamepad-nav", action.as_str());
             }
         };
@@ -356,6 +449,7 @@ pub fn run() {
         })
         .manage(AppState {
             library: Mutex::new(library),
+            session_generation: AtomicU64::new(0),
         })
         .invoke_handler(tauri::generate_handler![
             get_library,

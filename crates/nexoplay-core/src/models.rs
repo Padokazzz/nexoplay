@@ -118,8 +118,10 @@ pub struct Game {
     /// Comando de desinstalação montado pela fonte. Nunca serializado.
     #[serde(skip)]
     pub uninstall_command: Vec<String>,
-    /// Arquivo local (ROM). Nunca serializado; apagar só dentro
-    /// das pastas de ROMs configuradas, com confirmação reforçada.
+    /// Caminho local: arquivo da ROM, ou pasta de instalação
+    /// (Steam/Heroic/Lutris/Hydra) para acompanhar o jogo aberto.
+    /// Nunca serializado; apagar ROM só dentro das pastas de
+    /// ROMs configuradas, com confirmação reforçada.
     #[serde(skip)]
     pub local_path: String,
     pub playtime_minutes: i64,

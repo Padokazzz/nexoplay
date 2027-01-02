@@ -18,6 +18,8 @@ pub enum NavAction {
     Back,
     PrevSection,
     NextSection,
+    /// Voltar ao NexoPlay (botão Guide/Home, ou Select+Start).
+    Home,
 }
 
 impl NavAction {
@@ -31,6 +33,7 @@ impl NavAction {
             NavAction::Back => "back",
             NavAction::PrevSection => "prev-section",
             NavAction::NextSection => "next-section",
+            NavAction::Home => "home",
         }
     }
 
@@ -61,19 +64,35 @@ pub enum PadButton {
     LeftTrigger,
     /// RT / R2 (gatilho analógico; reserva do RB).
     RightTrigger,
+    /// Guide / Home / botão Xbox: volta ao NexoPlay.
+    Guide,
+    /// Select / Back / View: sozinho não faz nada; com o Start
+    /// junto é a reserva do Guide.
+    Select,
+    /// Start / Menu: sozinho não faz nada; com o Select junto é
+    /// a reserva do Guide.
+    Start,
 }
 
 impl PadButton {
-    pub fn action(self) -> NavAction {
+    /// Ação pontual do botão, se houver. Select e Start sozinhos
+    /// não têm ação: só a combinação dos dois (reserva do Guide).
+    pub fn action(self) -> Option<NavAction> {
         match self {
-            PadButton::DPadLeft => NavAction::Left,
-            PadButton::DPadRight => NavAction::Right,
-            PadButton::DPadUp => NavAction::Up,
-            PadButton::DPadDown => NavAction::Down,
-            PadButton::South => NavAction::Confirm,
-            PadButton::East => NavAction::Back,
-            PadButton::LeftBumper | PadButton::LeftTrigger => NavAction::PrevSection,
-            PadButton::RightBumper | PadButton::RightTrigger => NavAction::NextSection,
+            PadButton::DPadLeft => Some(NavAction::Left),
+            PadButton::DPadRight => Some(NavAction::Right),
+            PadButton::DPadUp => Some(NavAction::Up),
+            PadButton::DPadDown => Some(NavAction::Down),
+            PadButton::South => Some(NavAction::Confirm),
+            PadButton::East => Some(NavAction::Back),
+            PadButton::LeftBumper | PadButton::LeftTrigger => {
+                Some(NavAction::PrevSection)
+            }
+            PadButton::RightBumper | PadButton::RightTrigger => {
+                Some(NavAction::NextSection)
+            }
+            PadButton::Guide => Some(NavAction::Home),
+            PadButton::Select | PadButton::Start => None,
         }
     }
 }
@@ -101,6 +120,11 @@ pub struct PadMapper {
     held: BTreeMap<NavAction, u64>,
     /// Direção atual de cada eixo, para detectar saída da zona morta.
     axis_dir: BTreeMap<&'static str, Option<NavAction>>,
+    select_down: bool,
+    start_down: bool,
+    /// Combinação Select+Start já disparou; só redispara depois
+    /// de soltar os dois (segurar não repete o Home).
+    home_combo_fired: bool,
 }
 
 impl PadMapper {
@@ -123,18 +147,40 @@ impl PadMapper {
     /// Botão apertado: direção entra no estado segurado (repete),
     /// ação pontual (A/B/LB/RB) dispara uma vez.
     pub fn button_pressed(&mut self, button: PadButton, now_ms: u64) -> Vec<NavAction> {
-        let action = button.action();
-        if action.is_direction() {
-            self.press_direction(action, now_ms)
-        } else {
-            vec![action]
+        match button {
+            PadButton::Select => self.select_down = true,
+            PadButton::Start => self.start_down = true,
+            _ => {}
+        }
+        // Reserva do Guide: Select+Start juntos voltam ao
+        // NexoPlay, uma vez só, sem trocar de seção junto
+        // (nenhum dos dois tem ação própria).
+        if self.select_down && self.start_down && !self.home_combo_fired {
+            self.home_combo_fired = true;
+            return vec![NavAction::Home];
+        }
+        match button.action() {
+            Some(action) if action.is_direction() => {
+                self.press_direction(action, now_ms)
+            }
+            Some(action) => vec![action],
+            None => Vec::new(),
         }
     }
 
     pub fn button_released(&mut self, button: PadButton) {
-        let action = button.action();
-        if action.is_direction() {
-            self.release_direction(action);
+        match button {
+            PadButton::Select => self.select_down = false,
+            PadButton::Start => self.start_down = false,
+            _ => {}
+        }
+        if !self.select_down && !self.start_down {
+            self.home_combo_fired = false;
+        }
+        if let Some(action) = button.action() {
+            if action.is_direction() {
+                self.release_direction(action);
+            }
         }
     }
 
@@ -182,6 +228,9 @@ impl PadMapper {
     pub fn reset(&mut self) {
         self.held.clear();
         self.axis_dir.clear();
+        self.select_down = false;
+        self.start_down = false;
+        self.home_combo_fired = false;
     }
 }
 
@@ -191,14 +240,14 @@ mod tests {
 
     #[test]
     fn botoes_mapeiam_para_acoes() {
-        assert_eq!(PadButton::South.action(), NavAction::Confirm);
-        assert_eq!(PadButton::East.action(), NavAction::Back);
-        assert_eq!(PadButton::LeftBumper.action(), NavAction::PrevSection);
-        assert_eq!(PadButton::RightBumper.action(), NavAction::NextSection);
+        assert_eq!(PadButton::South.action(), Some(NavAction::Confirm));
+        assert_eq!(PadButton::East.action(), Some(NavAction::Back));
+        assert_eq!(PadButton::LeftBumper.action(), Some(NavAction::PrevSection));
+        assert_eq!(PadButton::RightBumper.action(), Some(NavAction::NextSection));
         // Gatilhos como reserva: alguns controles virtuais
         // (Moonlight/Sunshine) entregam LB/RB como gatilho.
-        assert_eq!(PadButton::LeftTrigger.action(), NavAction::PrevSection);
-        assert_eq!(PadButton::RightTrigger.action(), NavAction::NextSection);
+        assert_eq!(PadButton::LeftTrigger.action(), Some(NavAction::PrevSection));
+        assert_eq!(PadButton::RightTrigger.action(), Some(NavAction::NextSection));
         let mut pad = PadMapper::new();
         assert_eq!(
             pad.button_pressed(PadButton::RightTrigger, 0),
@@ -251,6 +300,44 @@ mod tests {
         assert_eq!(
             pad.axis_changed(PadAxis::LeftStickY, 0.8, 60),
             vec![NavAction::Down]
+        );
+    }
+
+    #[test]
+    fn guide_volta_ao_nexoplay() {
+        let mut pad = PadMapper::new();
+        assert_eq!(pad.button_pressed(PadButton::Guide, 0), vec![NavAction::Home]);
+        assert_eq!(NavAction::Home.as_str(), "home");
+        // Pontual: segurar o Guide não repete.
+        assert!(pad.tick(10_000).is_empty());
+    }
+
+    #[test]
+    fn select_start_juntos_sao_reserva_do_guide() {
+        let mut pad = PadMapper::new();
+        // Sozinhos, nenhum dos dois faz nada (nem troca de seção).
+        assert!(pad.button_pressed(PadButton::Select, 0).is_empty());
+        assert!(pad.tick(10_000).is_empty());
+        // Juntos: Home, uma vez só.
+        assert_eq!(pad.button_pressed(PadButton::Start, 10), vec![NavAction::Home]);
+        assert!(pad.button_pressed(PadButton::Start, 20).is_empty());
+        assert!(pad.tick(20_000).is_empty());
+        // Soltar um e apertar de novo com o outro segurado não
+        // redispara; soltar os dois rearma a combinação.
+        pad.button_released(PadButton::Start);
+        assert!(pad.button_pressed(PadButton::Start, 30).is_empty());
+        pad.button_released(PadButton::Start);
+        pad.button_released(PadButton::Select);
+        assert!(pad.button_pressed(PadButton::Start, 40).is_empty());
+        assert_eq!(pad.button_pressed(PadButton::Select, 50), vec![NavAction::Home]);
+        // LB/RB continuam trocando de seção, sem conflito.
+        assert_eq!(
+            pad.button_pressed(PadButton::LeftBumper, 60),
+            vec![NavAction::PrevSection]
+        );
+        assert_eq!(
+            pad.button_pressed(PadButton::RightBumper, 70),
+            vec![NavAction::NextSection]
         );
     }
 
