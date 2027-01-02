@@ -26,6 +26,21 @@ const ROUTES = {
     command: "toggle_favorite",
     args: (body) => ({ id: (body && body.id) || "" }),
   },
+  "POST /api/collections/create": {
+    command: "create_collection",
+    args: (body) => ({ name: (body && body.name) || "" }),
+  },
+  "POST /api/collections/delete": {
+    command: "delete_collection",
+    args: (body) => ({ name: (body && body.name) || "" }),
+  },
+  "POST /api/collections/toggle": {
+    command: "toggle_collection_game",
+    args: (body) => ({
+      name: (body && body.name) || "",
+      id: (body && body.id) || "",
+    }),
+  },
   "POST /api/uninstall": {
     command: "uninstall_game",
     args: (body) => ({

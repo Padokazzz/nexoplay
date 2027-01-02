@@ -263,3 +263,23 @@ fn progresso_download_shaders_favoritos_e_recentes() {
         .clone();
     assert_eq!(far_cry["activity"]["state"], "launching");
 }
+
+#[test]
+fn colecoes_e_deteccao_de_fontes_no_payload() {
+    let root = fixture_home("colecoes");
+    let mut library = Library::new(config_for(&root));
+
+    let name = library.create_collection("Favoritos de Sofá").unwrap();
+    assert_eq!(name, "Favoritos de Sofá");
+    assert!(library
+        .toggle_collection_game("Favoritos de Sofá", "steam:440")
+        .unwrap());
+
+    let payload = library.payload();
+    assert_eq!(
+        payload["collections"]["Favoritos de Sofá"],
+        serde_json::json!(["steam:440"])
+    );
+    let sources = payload["summary"]["sources"].as_array().unwrap();
+    assert!(sources.iter().all(|s| s["detected"] == true));
+}

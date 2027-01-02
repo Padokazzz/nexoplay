@@ -125,6 +125,40 @@ fn toggle_favorite(state: tauri::State<'_, AppState>, id: String) -> serde_json:
     serde_json::json!({ "id": id, "favorite": favorite })
 }
 
+/// Cria uma coleção personalizada do usuário.
+#[tauri::command]
+fn create_collection(state: tauri::State<'_, AppState>, name: String) -> serde_json::Value {
+    match state.library.lock().unwrap().create_collection(&name) {
+        Ok(created) => serde_json::json!({ "ok": true, "name": created }),
+        Err(message) => serde_json::json!({ "ok": false, "message": message }),
+    }
+}
+
+/// Remove uma coleção pelo nome.
+#[tauri::command]
+fn delete_collection(state: tauri::State<'_, AppState>, name: String) -> serde_json::Value {
+    let removed = state.library.lock().unwrap().delete_collection(&name);
+    serde_json::json!({ "ok": removed, "name": name })
+}
+
+/// Adiciona ou remove um jogo de uma coleção, só pelo id.
+#[tauri::command]
+fn toggle_collection_game(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    id: String,
+) -> serde_json::Value {
+    match state
+        .library
+        .lock()
+        .unwrap()
+        .toggle_collection_game(&name, &id)
+    {
+        Ok(added) => serde_json::json!({ "ok": true, "name": name, "id": id, "added": added }),
+        Err(message) => serde_json::json!({ "ok": false, "message": message }),
+    }
+}
+
 /// Apaga/desinstala pelo id, só com confirmação explícita da
 /// interface (o núcleo recusa sem ela).
 #[tauri::command]
@@ -503,6 +537,9 @@ pub fn run() {
             get_cover,
             get_activity,
             toggle_favorite,
+            create_collection,
+            delete_collection,
+            toggle_collection_game,
             launch_game,
             install_game,
             uninstall_game,
