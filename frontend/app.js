@@ -293,24 +293,62 @@ document.addEventListener("keydown", (event) => {
   else if (key === "e") cycleSection(1);
 });
 
-/* Controle: direcional move, A confirma, B volta, LB/RB troca de área. */
+/* Controle: direcional move, A confirma, B volta, LB/RB troca de área.
+   Fonte principal: leitura nativa no Rust (gilrs), que emite
+   "gamepad-nav". A Gamepad API fica de reserva (navegador, ou se o
+   nativo falhar); se as duas dispararem juntas, a duplicata da
+   outra fonte dentro da janela é descartada. */
+const NAV_ACTIONS = {
+  left: () => moveFocus(-1, 0),
+  right: () => moveFocus(1, 0),
+  up: () => moveFocus(0, -1),
+  down: () => moveFocus(0, 1),
+  confirm: () => {
+    const el = document.activeElement;
+    if (el && el !== document.body) el.click();
+    else ensureInitialFocus();
+  },
+  back: closeDetail,
+  "prev-section": () => cycleSection(-1),
+  "next-section": () => cycleSection(1),
+};
+
+let lastNav = { action: null, source: null, at: 0 };
+function handleNavAction(action, source) {
+  const run = NAV_ACTIONS[action];
+  if (!run) return;
+  const now = performance.now();
+  if (lastNav.action === action && lastNav.source !== source
+      && now - lastNav.at < 180) {
+    return; // mesma ação vinda da outra fonte: é duplicata
+  }
+  lastNav = { action, source, at: now };
+  run();
+}
+
+if (window.__TAURI__ && window.__TAURI__.event) {
+  window.__TAURI__.event.listen("gamepad-nav", (event) => {
+    handleNavAction(event.payload, "native");
+  });
+}
+
 let padState = {};
 setInterval(() => {
   const pad = navigator.getGamepads && [...navigator.getGamepads()].find(Boolean);
   if (!pad) return;
   const pressed = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
-  const edge = (name, down, action) => {
-    if (down && !padState[name]) action();
+  const edge = (name, down) => {
+    if (down && !padState[name]) handleNavAction(name, "web");
     padState[name] = down;
   };
-  edge("left", pressed(14) || pad.axes[0] < -0.6, () => moveFocus(-1, 0));
-  edge("right", pressed(15) || pad.axes[0] > 0.6, () => moveFocus(1, 0));
-  edge("up", pressed(12) || pad.axes[1] < -0.6, () => moveFocus(0, -1));
-  edge("down", pressed(13) || pad.axes[1] > 0.6, () => moveFocus(0, 1));
-  edge("a", pressed(0), () => document.activeElement.click());
-  edge("b", pressed(1), closeDetail);
-  edge("lb", pressed(4), () => cycleSection(-1));
-  edge("rb", pressed(5), () => cycleSection(1));
+  edge("left", pressed(14) || pad.axes[0] < -0.6);
+  edge("right", pressed(15) || pad.axes[0] > 0.6);
+  edge("up", pressed(12) || pad.axes[1] < -0.6);
+  edge("down", pressed(13) || pad.axes[1] > 0.6);
+  edge("confirm", pressed(0));
+  edge("back", pressed(1));
+  edge("prev-section", pressed(4));
+  edge("next-section", pressed(5));
 }, 90);
 
 document.querySelectorAll(".menu-item").forEach((item) => {
@@ -347,8 +385,17 @@ $("#settings").addEventListener("submit", async (event) => {
   toast("Ajustes salvos.");
 });
 
-loadAll().then(() => {
-  const first = document.querySelector("#continue-row .game-card")
-    || document.querySelector(".menu-item");
-  if (first) first.focus();
-});
+/* Foco inicial visível: o controle precisa de um ponto de partida
+   assim que a biblioteca carrega, sem depender de clique/tecla. */
+function ensureInitialFocus() {
+  const items = focusables();
+  if (!items.length) return;
+  if (!items.includes(document.activeElement)) {
+    const first = document.querySelector("#continue-row .game-card")
+      || document.querySelector("#home-grid .game-card")
+      || items[0];
+    first.focus();
+  }
+}
+
+loadAll().then(ensureInitialFocus);
