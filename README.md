@@ -2,7 +2,7 @@
 
 # 🎮 NexoPlay
 
-**Uma central de jogos Linux estilo console.**
+**Uma central de jogos estilo console para Linux, macOS e Windows.**
 
 Navegue por Steam, Epic/GOG (Heroic), Ubisoft (Lutris), Hydra e suas ROMs
 em uma interface única, simples e navegável só pelo controle —
@@ -24,6 +24,30 @@ overlay e Steam Input intactos.
 > Imagens da interface com a biblioteca de demonstração, geradas por
 > `scripts/make_readme_images.py` a partir das cores e da estrutura reais
 > do app.
+
+
+## Etapa 2: base Tauri multiplataforma (em desenvolvimento)
+
+A v0.1.0 (Python, só biblioteca padrão) é a prova de conceito. A base
+definitiva, em desenvolvimento na branch `feat/tauri-base`, é
+**Tauri**: interface web moderna e fluida com núcleo em Rust, leve o
+bastante para PC modesto e multiplataforma de verdade — Nobara e
+outras distros Linux, macOS e Windows, com caminhos e comandos de
+cada fonte resolvidos por sistema operacional.
+
+- `crates/nexoplay-core` — núcleo Rust: modelo, configuração por
+  usuário, fontes (Steam, Heroic, Lutris, Hydra, ROMs) e lançador,
+  com testes unitários e de integração.
+- `src-tauri` — casca do app; expõe à interface os mesmos comandos
+  da API da v0.1.0, e a interface só envia o `id` do jogo.
+- `frontend` — a interface de console, com ponte que usa comandos
+  Tauri no app e HTTP fora dele.
+- CI compilando e testando em Linux, macOS e Windows
+  (`.github/workflows/tauri.yml`).
+
+A meta é a mesma: instalou, funciona — detecção automática das
+fontes, entrada na Steam como jogo não-Steam e abertura pelo
+controle, sem configurar nada na mão.
 
 ---
 

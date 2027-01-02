@@ -7,3 +7,7 @@ build/
 *.egg-info/
 *.bundle
 .muse-github-snapshot-sync.json
+
+# Rust / Tauri
+target/
+src-tauri/gen/

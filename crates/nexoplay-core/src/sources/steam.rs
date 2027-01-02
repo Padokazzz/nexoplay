@@ -1,0 +1,225 @@
+//! Fonte Steam.
+//!
+//! Jogos instalados são lidos dos arquivos locais
+//! (`libraryfolders.vdf` + `appmanifest_*.acf`), sem rede e sem
+//! login, em Linux, macOS e Windows. A biblioteca completa
+//! (incluindo não instalados) é opcional: com SteamID e chave da
+//! API Web nas Contas, a resposta de `IPlayerService/GetOwnedGames`
+//! é interpretada por [`parse_owned_games`] para navegar por tudo
+//! sem instalar nada. A abertura é sempre delegada à Steam
+//! (`steam -applaunch`), que cuida de Proton, overlay e controle.
+
+use crate::config::Config;
+use crate::models::{sort_by_title, Game};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Extrai pares chave/valor simples de arquivos VDF/ACF
+/// (`"chave"  "valor"`), com chaves em minúsculas.
+pub fn parse_keyvalues(text: &str) -> BTreeMap<String, String> {
+    let mut pairs = BTreeMap::new();
+    for line in text.lines() {
+        let mut quoted = line.split('"').skip(1).step_by(2);
+        if let (Some(key), Some(value)) = (quoted.next(), quoted.next()) {
+            if !key.is_empty() {
+                pairs.insert(key.to_lowercase(), value.to_string());
+            }
+        }
+    }
+    pairs
+}
+
+/// Raízes de biblioteca: a principal mais as do `libraryfolders.vdf`
+/// (formato atual com `path` e antigo com chaves numéricas).
+pub fn library_roots(steam_root: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![steam_root.to_path_buf()];
+    let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
+    let Ok(text) = std::fs::read_to_string(&vdf) else {
+        return roots;
+    };
+    for (key, value) in parse_keyvalues(&text) {
+        let is_path = key == "path";
+        let is_old_numeric = key.chars().all(|c| c.is_ascii_digit())
+            && (value.starts_with('/') || value.contains(":\\"));
+        if is_path || is_old_numeric {
+            let candidate = PathBuf::from(&value);
+            if !roots.contains(&candidate) {
+                roots.push(candidate);
+            }
+        }
+    }
+    roots
+}
+
+fn cover_url(appid: &str) -> String {
+    format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg")
+}
+
+fn steam_game(appid: &str, title: &str, installed: bool) -> Game {
+    let mut game = Game::new(format!("steam:{appid}"), title, "steam");
+    game.installed = installed;
+    game.cover = cover_url(appid);
+    game.launch_command = vec![
+        "steam".to_string(),
+        "-applaunch".to_string(),
+        appid.to_string(),
+    ];
+    game.platform = "Steam".to_string();
+    game
+}
+
+/// Jogos instalados, por appid, lidos dos manifestos locais.
+pub fn installed_games(steam_root: &Path) -> BTreeMap<String, Game> {
+    let mut games = BTreeMap::new();
+    for root in library_roots(steam_root) {
+        let apps = root.join("steamapps");
+        let Ok(read_dir) = std::fs::read_dir(&apps) else {
+            continue;
+        };
+        let mut manifests: Vec<PathBuf> = read_dir
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .map(|name| {
+                        let name = name.to_string_lossy();
+                        name.starts_with("appmanifest_") && name.ends_with(".acf")
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        manifests.sort();
+        for manifest in manifests {
+            let Ok(text) = std::fs::read_to_string(&manifest) else {
+                continue;
+            };
+            let data = parse_keyvalues(&text);
+            let (Some(appid), Some(name)) = (data.get("appid"), data.get("name")) else {
+                continue;
+            };
+            if appid.is_empty() || name.is_empty() {
+                continue;
+            }
+            games.insert(appid.clone(), steam_game(appid, name, true));
+        }
+    }
+    games
+}
+
+/// Interpreta a resposta de `GetOwnedGames` (biblioteca completa).
+/// A chamada de rede fica na casca do app; aqui só o parse, testável.
+pub fn parse_owned_games(payload: &serde_json::Value) -> BTreeMap<String, Game> {
+    let mut games = BTreeMap::new();
+    let Some(list) = payload
+        .get("response")
+        .and_then(|r| r.get("games"))
+        .and_then(|g| g.as_array())
+    else {
+        return games;
+    };
+    for item in list {
+        let appid = match item.get("appid") {
+            Some(serde_json::Value::Number(n)) => n.to_string(),
+            Some(serde_json::Value::String(s)) => s.clone(),
+            _ => continue,
+        };
+        let Some(name) = item.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        if appid.is_empty() || name.is_empty() {
+            continue;
+        }
+        let mut game = steam_game(&appid, name, false);
+        game.playtime_minutes = item
+            .get("playtime_forever")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        game.last_played = item
+            .get("rtime_last_played")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        games.insert(appid, game);
+    }
+    games
+}
+
+/// URL da API Web para a biblioteca completa, se houver conta configurada.
+pub fn owned_games_url(config: &Config) -> Option<String> {
+    if config.steam_id.is_empty() || config.steam_api_key.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key={}&steamid={}&include_appinfo=1&include_played_free_games=1&format=json",
+        config.steam_api_key, config.steam_id
+    ))
+}
+
+/// Mescla biblioteca completa (opcional) com instalados locais.
+pub fn merge(owned: BTreeMap<String, Game>, installed: BTreeMap<String, Game>) -> Vec<Game> {
+    let mut merged = owned;
+    for (appid, game) in installed {
+        match merged.get_mut(&appid) {
+            Some(existing) => existing.installed = true,
+            None => {
+                merged.insert(appid, game);
+            }
+        }
+    }
+    let mut games: Vec<Game> = merged.into_values().collect();
+    sort_by_title(&mut games);
+    games
+}
+
+/// Descoberta local (sem rede): só os instalados.
+pub fn discover(config: &Config) -> Vec<Game> {
+    merge(
+        BTreeMap::new(),
+        installed_games(&config.expand(&config.steam_path)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_keyvalues_extrai_pares() {
+        let data = parse_keyvalues("\"AppState\"\n{\n\t\"appid\"\t\t\"440\"\n\t\"name\"\t\t\"Team Fortress 2\"\n}");
+        assert_eq!(data["appid"], "440");
+        assert_eq!(data["name"], "Team Fortress 2");
+    }
+
+    #[test]
+    fn parse_owned_games_com_playtime() {
+        let payload = serde_json::json!({"response": {"games": [
+            {"appid": 440, "name": "Team Fortress 2", "playtime_forever": 120, "rtime_last_played": 999},
+            {"appid": 0, "name": ""},
+            {"name": "Sem appid"}
+        ]}});
+        let games = parse_owned_games(&payload);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games["440"].playtime_minutes, 120);
+        assert!(!games["440"].installed);
+    }
+
+    #[test]
+    fn merge_marca_instalado_sem_duplicar() {
+        let owned = parse_owned_games(&serde_json::json!({"response": {"games": [
+            {"appid": 440, "name": "Team Fortress 2"}
+        ]}}));
+        let mut installed = BTreeMap::new();
+        installed.insert("440".to_string(), steam_game("440", "Team Fortress 2", true));
+        let games = merge(owned, installed);
+        assert_eq!(games.len(), 1);
+        assert!(games[0].installed);
+    }
+
+    #[test]
+    fn url_so_com_conta_configurada() {
+        let mut config = Config::default();
+        assert!(owned_games_url(&config).is_none());
+        config.steam_id = "123".to_string();
+        config.steam_api_key = "chave".to_string();
+        assert!(owned_games_url(&config).unwrap().contains("steamid=123"));
+    }
+}

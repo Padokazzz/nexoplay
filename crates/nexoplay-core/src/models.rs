@@ -1,0 +1,96 @@
+//! Modelo de domínio compartilhado por todas as fontes de jogos.
+
+use serde::Serialize;
+
+/// Fontes conhecidas, na ordem em que aparecem na interface.
+pub const SOURCES: [&str; 5] = ["steam", "heroic", "lutris", "hydra", "roms"];
+
+/// Rótulo amigável de cada fonte.
+pub fn source_label(source: &str) -> &str {
+    match source {
+        "steam" => "Steam",
+        "heroic" => "Heroic · Epic/GOG",
+        "lutris" => "Lutris · Ubisoft e outros",
+        "hydra" => "Hydra",
+        "roms" => "ROMs · EmuDeck",
+        other => other,
+    }
+}
+
+/// Um jogo descoberto em qualquer fonte.
+///
+/// `launch_command` é a lista de argumentos executada ao abrir o jogo.
+/// Para jogos Steam o comando delega à própria Steam
+/// (`steam -applaunch <appid>`), preservando Proton, overlay e
+/// Steam Input. Nenhum comando vem da interface: ele é montado
+/// somente no núcleo, a partir dos dados locais da fonte.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Game {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub installed: bool,
+    pub cover: String,
+    pub launch_command: Vec<String>,
+    pub playtime_minutes: i64,
+    pub last_played: i64,
+    pub platform: String,
+}
+
+impl Game {
+    pub fn new(id: impl Into<String>, title: impl Into<String>, source: &str) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            source: source.to_string(),
+            installed: false,
+            cover: String::new(),
+            launch_command: Vec::new(),
+            playtime_minutes: 0,
+            last_played: 0,
+            platform: String::new(),
+        }
+    }
+
+    /// Representação enviada à interface, com rótulo e prévia do comando.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut value = serde_json::to_value(self).unwrap_or(serde_json::Value::Null);
+        if let Some(map) = value.as_object_mut() {
+            map.insert(
+                "source_label".to_string(),
+                serde_json::Value::String(source_label(&self.source).to_string()),
+            );
+            map.insert(
+                "launch_preview".to_string(),
+                serde_json::Value::String(self.launch_command.join(" ")),
+            );
+        }
+        value
+    }
+}
+
+/// Ordena por título sem diferenciar maiúsculas, como na v0.1.0.
+pub fn sort_by_title(games: &mut [Game]) {
+    games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotulos_das_fontes() {
+        assert_eq!(source_label("steam"), "Steam");
+        assert_eq!(source_label("roms"), "ROMs · EmuDeck");
+        assert_eq!(source_label("desconhecida"), "desconhecida");
+    }
+
+    #[test]
+    fn json_inclui_rotulo_e_previa_do_comando() {
+        let mut game = Game::new("steam:440", "Team Fortress 2", "steam");
+        game.launch_command = vec!["steam".into(), "-applaunch".into(), "440".into()];
+        let json = game.to_json();
+        assert_eq!(json["source_label"], "Steam");
+        assert_eq!(json["launch_preview"], "steam -applaunch 440");
+    }
+}
