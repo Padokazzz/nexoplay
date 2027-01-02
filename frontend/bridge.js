@@ -37,6 +37,20 @@ const ROUTES = {
     command: "install_game",
     args: (body) => ({ id: (body && body.id) || "" }),
   },
+  "POST /api/update/check": {
+    command: "check_updates",
+    args: (body) => ({ manual: Boolean(body && body.manual) }),
+  },
+  "GET /api/update/status": { command: "get_update_status" },
+  "POST /api/update/start": {
+    command: "start_update",
+    args: (body) => ({ confirmed: Boolean(body && body.confirmed) }),
+  },
+  "POST /api/update/release-page": { command: "open_release_page" },
+  "POST /api/update/restart": {
+    command: "restart_app",
+    args: (body) => ({ confirmed: Boolean(body && body.confirmed) }),
+  },
 };
 
 function routeFor(path, options) {

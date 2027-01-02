@@ -54,6 +54,25 @@ test("atividade, favorito e desinstalar só pelo id", () => {
   });
 });
 
+test("atualização envia só intenção e confirmação", () => {
+  const check = routeFor("/api/update/check", { method: "POST" });
+  assert.equal(check.command, "check_updates");
+  assert.deepEqual(check.args({ manual: true, url: "http://mal" }), { manual: true });
+
+  assert.equal(routeFor("/api/update/status").command, "get_update_status");
+
+  const start = routeFor("/api/update/start", { method: "POST" });
+  assert.equal(start.command, "start_update");
+  assert.deepEqual(start.args({ confirmed: false, url: "http://mal" }), { confirmed: false });
+  assert.deepEqual(start.args({ confirmed: true }), { confirmed: true });
+
+  assert.equal(routeFor("/api/update/release-page", { method: "POST" }).command, "open_release_page");
+
+  const restart = routeFor("/api/update/restart", { method: "POST" });
+  assert.equal(restart.command, "restart_app");
+  assert.deepEqual(restart.args({ confirmed: true }), { confirmed: true });
+});
+
 test("bodyOf interpreta JSON e tolera lixo", () => {
   assert.deepEqual(bodyOf({ body: '{"id":"x"}' }), { id: "x" });
   assert.equal(bodyOf({ body: "não-json" }), null);

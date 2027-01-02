@@ -17,3 +17,4 @@ pub mod models;
 pub mod session;
 pub mod sources;
 pub mod sunshine;
+pub mod updater;
