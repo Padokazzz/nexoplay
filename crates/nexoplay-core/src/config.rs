@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
-pub const EDITABLE_FIELDS: [&str; 14] = [
+pub const EDITABLE_FIELDS: [&str; 15] = [
     "steam_id",
     "steam_api_key",
     "steam_path",
@@ -28,6 +28,7 @@ pub const EDITABLE_FIELDS: [&str; 14] = [
     "favorites",
     "sort_order",
     "play_history",
+    "play_counts",
 ];
 
 pub fn default_emulators() -> BTreeMap<String, String> {
@@ -236,6 +237,10 @@ pub struct Config {
     /// Última vez que cada jogo foi aberto pelo NexoPlay
     /// (id -> epoch), para "continuar jogando" de verdade.
     pub play_history: BTreeMap<String, i64>,
+    /// Quantas vezes cada jogo foi aberto pelo NexoPlay
+    /// (id -> aberturas), para "mais jogados" de verdade.
+    #[serde(default)]
+    pub play_counts: BTreeMap<String, u64>,
 }
 
 impl Default for Config {
@@ -255,6 +260,7 @@ impl Default for Config {
             favorites: Vec::new(),
             sort_order: "name".to_string(),
             play_history: BTreeMap::new(),
+            play_counts: BTreeMap::new(),
         };
         config.detect_sources(&home_dir());
         config

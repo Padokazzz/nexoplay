@@ -20,6 +20,8 @@ pub enum NavAction {
     NextSection,
     /// Voltar ao NexoPlay (botão Guide/Home, ou Select+Start).
     Home,
+    /// Abrir o painel de filtros (botão Y / Triangle).
+    Filters,
 }
 
 impl NavAction {
@@ -34,6 +36,7 @@ impl NavAction {
             NavAction::PrevSection => "prev-section",
             NavAction::NextSection => "next-section",
             NavAction::Home => "home",
+            NavAction::Filters => "filters",
         }
     }
 
@@ -56,6 +59,8 @@ pub enum PadButton {
     South,
     /// B / Circle.
     East,
+    /// Y / Triangle: abre o painel de filtros.
+    North,
     /// LB / L1.
     LeftBumper,
     /// RB / R1.
@@ -85,6 +90,7 @@ impl PadButton {
             PadButton::DPadDown => Some(NavAction::Down),
             PadButton::South => Some(NavAction::Confirm),
             PadButton::East => Some(NavAction::Back),
+            PadButton::North => Some(NavAction::Filters),
             PadButton::LeftBumper | PadButton::LeftTrigger => {
                 Some(NavAction::PrevSection)
             }
@@ -322,6 +328,19 @@ mod tests {
             vec![NavAction::NextSection]
         );
         assert_eq!(NavAction::PrevSection.as_str(), "prev-section");
+    }
+
+    #[test]
+    fn y_abre_filtros_sem_conflito() {
+        let mut pad = PadMapper::new();
+        assert_eq!(pad.button_pressed(PadButton::North, 0), vec![NavAction::Filters]);
+        assert_eq!(NavAction::Filters.as_str(), "filters");
+        assert!(pad.tick(10_000).is_empty());
+        // A/B/LB/RB/Guide continuam nos lugares deles.
+        assert_eq!(pad.button_pressed(PadButton::South, 10), vec![NavAction::Confirm]);
+        assert_eq!(pad.button_pressed(PadButton::East, 20), vec![NavAction::Back]);
+        assert_eq!(pad.button_pressed(PadButton::RightBumper, 30), vec![NavAction::NextSection]);
+        assert_eq!(pad.button_pressed(PadButton::Guide, 40), vec![NavAction::Home]);
     }
 
     #[test]

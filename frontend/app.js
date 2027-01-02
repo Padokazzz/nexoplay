@@ -8,8 +8,11 @@ const state = {
   games: [],
   summary: null,
   config: null,
-  filter: "all",
+  filters: { source: null, platform: null, installed: false,
+             favorites: false, recent: false },
   search: "",
+  mostPlayed: [],
+  favorites: [],
   section: "inicio",
   detailGame: null,
   recent: [],
@@ -135,49 +138,71 @@ function renderHome() {
   renderLibrary();
 }
 
+function activeFilterCount() {
+  const f = state.filters;
+  return [f.source, f.platform, f.installed, f.favorites, f.recent]
+    .filter(Boolean).length;
+}
+function clearFilters() {
+  state.filters = { source: null, platform: null, installed: false,
+                    favorites: false, recent: false };
+  state.search = "";
+  $("#search").value = "";
+  renderLibrary();
+}
 function renderFilters() {
   const filters = $("#filters");
   filters.innerHTML = "";
-  const options = [
-    ["all", "Todos"],
-    ["favorites", "Favoritos"],
-    ["recent", "Recentes"],
-    ["installed", "Instalados"],
-    ...state.summary.sources.map((s) => [s.source, s.label.split(" ·")[0]]),
-  ];
-  options.forEach(([value, label]) => {
-    const chip = document.createElement("button");
-    chip.className = "chip focusable" + (state.filter === value ? " active" : "");
-    chip.textContent = label;
-    chip.dataset.filter = value;
-    chip.addEventListener("click", () => {
-      state.filter = value;
-      renderLibrary();
-      const fresh = document.querySelector(`.chip[data-filter="${value}"]`);
-      if (fresh) fresh.focus();
+  const f = state.filters;
+  const chip = (label, active, onClick) => {
+    const el = document.createElement("button");
+    el.className = "chip focusable" + (active ? " active" : "");
+    el.textContent = label;
+    el.addEventListener("click", () => { onClick(); renderLibrary(); });
+    filters.appendChild(el);
+    return el;
+  };
+  chip("★ Favoritos", f.favorites, () => { f.favorites = !f.favorites; });
+  chip("Recentes", f.recent, () => { f.recent = !f.recent; });
+  chip("Instalados", f.installed, () => { f.installed = !f.installed; });
+  state.summary.sources.forEach((src) => {
+    chip(src.label.split(" ·")[0], f.source === src.source, () => {
+      f.source = f.source === src.source ? null : src.source;
     });
-    filters.appendChild(chip);
   });
+  const panel = chip(activeFilterCount()
+    ? `Filtros (${activeFilterCount()}) · Y` : "Filtros · Y", false,
+    () => openFilterPanel());
+  panel.id = "open-filters";
 }
 
-function renderLibrary() {
-  renderFilters();
-  const grid = $("#library-grid");
-  grid.innerHTML = "";
+function visibleGames() {
+  const f = state.filters;
   const term = state.search.trim().toLowerCase();
   let visible = state.games.filter((game) => {
-    if (state.filter === "installed" && !game.installed) return false;
-    if (state.filter === "favorites" && !game.favorite) return false;
-    if (state.filter === "recent" && !state.recent.includes(game.id)) return false;
-    if (!["all", "installed", "favorites", "recent"].includes(state.filter)
-        && game.source !== state.filter) return false;
+    if (f.installed && !game.installed) return false;
+    if (f.favorites && !game.favorite) return false;
+    if (f.recent && !state.recent.includes(game.id)) return false;
+    if (f.source && game.source !== f.source) return false;
+    if (f.platform && game.platform !== f.platform) return false;
     return !term || game.title.toLowerCase().includes(term);
   });
-  if (state.filter === "recent") {
+  if (f.recent) {
     visible.sort((a, b) => state.recent.indexOf(a.id) - state.recent.indexOf(b.id));
   }
+  return visible;
+}
+function renderLibrary() {
+  renderFilters();
+  renderHeroAndShelves();
+  const grid = $("#library-grid");
+  grid.innerHTML = "";
+  const visible = visibleGames();
   visible.forEach((g) => grid.appendChild(gameCard(g)));
   $("#library-empty").hidden = visible.length > 0;
+  const title = $("#grid-title");
+  if (title) title.textContent = activeFilterCount() || state.search
+    ? `Resultados (${visible.length})` : "Todos os jogos";
 }
 
 const ACCOUNT_INFO = [
@@ -246,11 +271,15 @@ function renderAll() {
 }
 
 async function loadAll() {
+  $("#loading").hidden = state.games.length > 0;
   const [data, config] = await Promise.all([api("/api/games"), api("/api/config")]);
   state.games = data.games;
   state.summary = data.summary;
   state.recent = data.recent || [];
+  state.mostPlayed = data.most_played || [];
+  state.favorites = data.favorites || [];
   state.config = config;
+  $("#loading").hidden = true;
   renderAll();
   renderActivityBanner();
   maybePollActivity();
@@ -292,6 +321,9 @@ function openDetail(game) {
     || (game.installed ? "Instalado" : "Não instalado");
   const size = game.size_label ? ` · ${game.size_label}` : "";
   $("#detail-meta").textContent = `${game.platform || ""} · ${estado}${size}${hours}`;
+  $("#detail-extra").textContent = game.last_played
+    ? `Última vez: ${new Date(game.last_played * 1000).toLocaleDateString("pt-BR")}`
+    : "";
   renderDetailProgress(game);
   $("#detail-favorite").textContent = game.favorite ? "★ Favorito" : "Favoritar";
   $("#detail-uninstall").hidden = !game.can_uninstall;
@@ -379,7 +411,9 @@ function syncSoon() {
 function focusables() {
   const root = !$("#confirm").hidden
     ? $("#confirm")
-    : $("#detail").hidden ? document : $("#detail");
+    : !$("#filter-panel").hidden
+      ? $("#filter-panel")
+      : $("#detail").hidden ? document : $("#detail");
   return [...root.querySelectorAll(".focusable, button, input, textarea")]
     .filter((el) => el.offsetParent !== null && !el.disabled);
 }
@@ -420,7 +454,7 @@ document.addEventListener("keydown", (event) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!$("#confirm").hidden) closeConfirm(); else closeDetail();
+    if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail();
     return;
   }
   if (typing) return;
@@ -432,6 +466,7 @@ document.addEventListener("keydown", (event) => {
   else if (moves[key]) { event.preventDefault(); moveFocus(...moves[key]); }
   else if (key === "q") cycleSection(-1);
   else if (key === "e") cycleSection(1);
+  else if (key === "f") toggleFilterPanel();
 });
 
 /* Controle: direcional move, A confirma, B volta, LB/RB troca de área.
@@ -468,10 +503,11 @@ const NAV_ACTIONS = {
     if (el && el !== document.body) el.click();
     else ensureInitialFocus();
   },
-  back: () => { if (!$("#confirm").hidden) closeConfirm(); else closeDetail(); },
+  back: () => { if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail(); },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
   home: () => returnToLibrary(),
+  filters: () => toggleFilterPanel(),
 };
 
 let lastNav = { action: null, source: null, at: 0 };
@@ -539,6 +575,7 @@ setInterval(() => {
   edge("back", pressed(1));
   edge("prev-section", pressed(4));
   edge("next-section", pressed(5));
+  edge("filters", pressed(3));
   edge("home", pressed(16) || (pressed(8) && pressed(9)));
 }, 90);
 
@@ -587,7 +624,7 @@ function ensureInitialFocus() {
   const items = focusables();
   if (!items.length) return;
   if (!items.includes(document.activeElement)) {
-    const first = document.querySelector("#library-grid .game-card") || items[0];
+    const first = document.querySelector(".hero-card") || document.querySelector("#library-grid .game-card") || items[0];
     first.focus();
   }
 }
@@ -597,6 +634,12 @@ document.addEventListener("focusin", (event) => {
   const backdrop = $("#backdrop");
   if (!card || !backdrop) return;
   const game = state.games.find((g) => g.id === card.dataset.gameId);
+  // Hero dinâmico: acompanha o jogo focado, com respiro para
+  // não trocar a cada passo rápido do direcional.
+  if (game && !card.classList.contains("hero-card")) {
+    clearTimeout(renderHero.timer);
+    renderHero.timer = setTimeout(() => renderHero(game), 260);
+  }
   if (game && game.cover) {
     backdrop.style.backgroundImage = `url("${game.cover}")`;
     backdrop.classList.add("visible");
@@ -792,3 +835,197 @@ $("#sort-order").addEventListener("change", async (event) => {
   await saveConfig({ sort_order: event.target.value });
   $("#sort-order").focus();
 });
+
+$("#clear-filters").addEventListener("click", () => {
+  clearFilters();
+  ensureInitialFocus();
+});
+
+/* Home rica e leve: hero dos mais jogados + prateleiras.
+   Só composição, cor e escala; um único fundo desfocado
+   reaproveitado, capas preguiçosas, nada de blur em card. */
+function gamesByIds(ids) {
+  return ids.map((id) => state.games.find((g) => g.id === id)).filter(Boolean);
+}
+function heroGame() {
+  return gamesByIds(state.mostPlayed)[0]
+    || gamesByIds(state.recent)[0]
+    || state.games.find((g) => g.installed)
+    || state.games[0];
+}
+function renderHero(game) {
+  const hero = $("#hero");
+  if (!game || activeFilterCount() || state.search) { hero.hidden = true; return; }
+  hero.hidden = false;
+  hero.innerHTML = "";
+  const card = document.createElement("button");
+  card.className = "hero-card focusable";
+  card.dataset.gameId = game.id;
+  const bg = document.createElement("div");
+  bg.className = "hero-bg";
+  if (game.cover) bg.style.backgroundImage = `url("${game.cover}")`;
+  const body = document.createElement("div");
+  body.className = "hero-body";
+  const kicker = document.createElement("div");
+  kicker.className = "hero-kicker";
+  kicker.textContent = state.mostPlayed.includes(game.id)
+    ? "Mais jogados" : "Destaque";
+  const title = document.createElement("div");
+  title.className = "hero-title";
+  title.textContent = game.title;
+  const meta = document.createElement("div");
+  meta.className = "hero-meta";
+  const hours = game.playtime_minutes
+    ? `${Math.round(game.playtime_minutes / 60)} h jogadas` : null;
+  const estado = (game.activity && game.activity.label)
+    || (game.installed ? "Instalado" : "Não instalado");
+  meta.textContent = [game.source_label, game.platform, hours, estado]
+    .filter(Boolean).join(" · ");
+  const cta = document.createElement("div");
+  cta.className = "hero-cta";
+  cta.textContent = game.primary_label || "Jogar";
+  body.append(kicker, title, meta, progressElement(game.activity, "progress"), cta);
+  card.append(bg, body);
+  card.addEventListener("click", () => openDetail(game));
+  hero.appendChild(card);
+}
+function shelf(title, games, onMore) {
+  if (!games.length) return null;
+  const wrap = document.createElement("div");
+  wrap.className = "shelf";
+  const head = document.createElement("div");
+  head.className = "shelf-head";
+  const h = document.createElement("h2");
+  h.className = "area-title";
+  h.textContent = title;
+  head.appendChild(h);
+  if (onMore) {
+    const more = document.createElement("button");
+    more.className = "chip focusable";
+    more.textContent = "Ver todos";
+    more.addEventListener("click", onMore);
+    head.appendChild(more);
+  }
+  const row = document.createElement("div");
+  row.className = "game-row";
+  games.slice(0, 12).forEach((g) => row.appendChild(gameCard(g)));
+  wrap.append(head, row);
+  return wrap;
+}
+function renderHeroAndShelves() {
+  const filtering = activeFilterCount() > 0 || Boolean(state.search);
+  renderHero(heroGame());
+  const shelves = $("#shelves");
+  shelves.innerHTML = "";
+  if (filtering) return;
+  const favs = state.games.filter((g) => g.favorite);
+  const parts = [
+    shelf("Continuar jogando", gamesByIds(state.recent)),
+    shelf("★ Favoritos", favs, () => {
+      state.filters.favorites = true; renderLibrary(); ensureInitialFocus();
+    }),
+    shelf("Mais jogados", gamesByIds(state.mostPlayed)),
+    shelf("Instalados", state.games.filter((g) => g.installed), () => {
+      state.filters.installed = true; renderLibrary(); ensureInitialFocus();
+    }),
+  ];
+  parts.forEach((part) => { if (part) shelves.appendChild(part); });
+}
+
+/* Painel de filtros (botão Y): fonte/loja, plataforma,
+   instalados, favoritos, recentes e ordenação, sem sair
+   da biblioteca. Aplica na hora; B/Esc volta com foco na grade. */
+let filterDraft = null;
+function toggleFilterPanel() {
+  if (!$("#filter-panel").hidden) closeFilterPanel();
+  else openFilterPanel();
+}
+function openFilterPanel() {
+  if (state.section !== "inicio") showSection("inicio");
+  filterDraft = { ...state.filters };
+  renderFilterPanel();
+  $("#filter-panel").hidden = false;
+  const first = $("#filter-panel .chip.active") || $("#filter-panel .focusable");
+  if (first) first.focus();
+}
+function closeFilterPanel() {
+  $("#filter-panel").hidden = true;
+  filterDraft = null;
+  const card = state.lastFocusedId && document.querySelector(
+    `#library-grid .game-card[data-game-id="${CSS.escape(state.lastFocusedId)}"]`);
+  (card || $("#open-filters") || document.querySelector("#library-grid .game-card"))
+    ?.focus();
+}
+function renderFilterPanel() {
+  const groups = $("#filter-groups");
+  groups.innerHTML = "";
+  const group = (title, options, current, pick) => {
+    const wrap = document.createElement("div");
+    wrap.className = "filter-group";
+    const h = document.createElement("h3");
+    h.textContent = title;
+    const row = document.createElement("div");
+    row.className = "filters";
+    options.forEach(([value, label]) => {
+      const chip = document.createElement("button");
+      chip.className = "chip focusable" + (current === value ? " active" : "");
+      chip.textContent = label;
+      chip.addEventListener("click", () => {
+        pick(value);
+        state.filters = { ...filterDraft };
+        renderLibrary();
+        renderFilterPanel();
+        const fresh = [...$("#filter-groups").querySelectorAll(".chip")]
+          .find((c) => c.textContent === label && c.classList.contains("active"));
+        if (fresh) fresh.focus();
+      });
+      row.appendChild(chip);
+    });
+    wrap.append(h, row);
+    groups.appendChild(wrap);
+  };
+  group("Loja / fonte",
+    [[null, "Todas"], ...state.summary.sources.map((s) => [s.source, s.label.split(" ·")[0]])],
+    filterDraft.source, (v) => { filterDraft.source = v; });
+  const platforms = [...new Set(state.games.map((g) => g.platform).filter(Boolean))].sort();
+  if (platforms.length) {
+    group("Plataforma / console",
+      [[null, "Todas"], ...platforms.map((p) => [p, p])],
+      filterDraft.platform, (v) => { filterDraft.platform = v; });
+  }
+  group("Mostrar",
+    [[false, "Todos"], [true, "Só instalados"]],
+    filterDraft.installed, (v) => { filterDraft.installed = v; });
+  group("Favoritos",
+    [[false, "Todos"], [true, "Só favoritos"]],
+    filterDraft.favorites, (v) => { filterDraft.favorites = v; });
+  group("Recentes",
+    [[false, "Todos"], [true, "Só recentes"]],
+    filterDraft.recent, (v) => { filterDraft.recent = v; });
+  group("Ordenação",
+    [["name", "Nome"], ["recent", "Recentes"], ["installed_first", "Instalados primeiro"]],
+    state.config.sort_order || "name",
+    async (v) => { await saveConfig({ sort_order: v }); openFilterPanel(); });
+}
+$("#filter-apply").addEventListener("click", closeFilterPanel);
+$("#filter-clear").addEventListener("click", () => {
+  clearFilters();
+  filterDraft = { ...state.filters };
+  renderFilterPanel();
+  $("#filter-clear").focus();
+});
+$("#filter-close").addEventListener("click", closeFilterPanel);
+$("#filter-panel").addEventListener("click", (event) => {
+  if (event.target.id === "filter-panel") closeFilterPanel();
+});
+
+/* Relógio discreto da lateral, como nos consoles. */
+function renderClock() {
+  const el = $("#clock");
+  if (el) {
+    el.textContent = new Date().toLocaleTimeString("pt-BR",
+      { hour: "2-digit", minute: "2-digit" });
+  }
+}
+renderClock();
+setInterval(renderClock, 30000);

@@ -178,6 +178,7 @@ impl Library {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         self.config.play_history.insert(game_id.to_string(), now);
+        *self.config.play_counts.entry(game_id.to_string()).or_insert(0) += 1;
         let _ = self.config.save();
         self.apply_user_data();
     }
@@ -192,6 +193,37 @@ impl Library {
             .take(limit)
             .map(|g| g.id.clone())
             .collect()
+    }
+
+    /// IDs mais jogados: horas informadas pela fonte mandam,
+    /// aberturas reais pelo NexoPlay desempatam e contam para
+    /// quem a fonte não informa horas (ROMs, Heroic...).
+    pub fn most_played_ids(&self, limit: usize) -> Vec<String> {
+        let mut scored: Vec<(&Game, i64)> = self
+            .games
+            .iter()
+            // Destaque só de instalados (ROM local conta):
+            // não instalado nunca aparece, mesmo com horas.
+            .filter(|g| g.installed || g.source == "roms")
+            .map(|g| {
+                let opens = self.config.play_counts.get(&g.id).copied().unwrap_or(0) as i64;
+                // Cada abertura vale 30 min de peso: uso real no
+                // NexoPlay aparece sem atropelar horas de verdade.
+                (g, g.playtime_minutes + opens * 30)
+            })
+            .filter(|(_, score)| *score > 0)
+            .collect();
+        scored.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then(b.0.last_played.cmp(&a.0.last_played))
+                .then(a.0.title.to_lowercase().cmp(&b.0.title.to_lowercase()))
+        });
+        scored.into_iter().take(limit).map(|(g, _)| g.id.clone()).collect()
+    }
+
+    /// IDs favoritos, na ordem da biblioteca.
+    pub fn favorite_ids(&self) -> Vec<String> {
+        self.games.iter().filter(|g| g.favorite).map(|g| g.id.clone()).collect()
     }
 
     /// Substitui os jogos Steam pelos da biblioteca completa mesclada
@@ -254,7 +286,131 @@ impl Library {
         serde_json::json!({
             "summary": self.summary(),
             "recent": self.recent_ids(12),
+            "most_played": self.most_played_ids(12),
+            "favorites": self.favorite_ids(),
             "games": self.games.iter().map(|g| g.to_json()).collect::<Vec<_>>(),
         })
+    }
+}
+
+/// Filtros combináveis da biblioteca (painel do botão Y):
+/// fonte/loja, plataforma/console, só instalados, só favoritos,
+/// só recentes e busca. Instalados + loja é o caso pedido:
+/// "instalados da Steam" sem misturar as outras lojas.
+#[derive(Debug, Default, Clone)]
+pub struct LibraryFilter {
+    pub source: Option<String>,
+    pub platform: Option<String>,
+    pub installed_only: bool,
+    pub favorites_only: bool,
+    pub recent_only: bool,
+    pub search: String,
+}
+
+pub fn filter_games<'a>(
+    games: &'a [Game],
+    filter: &LibraryFilter,
+    recent_ids: &[String],
+) -> Vec<&'a Game> {
+    let term = filter.search.trim().to_lowercase();
+    games
+        .iter()
+        .filter(|g| {
+            if let Some(source) = &filter.source {
+                if &g.source != source {
+                    return false;
+                }
+            }
+            if let Some(platform) = &filter.platform {
+                if &g.platform != platform {
+                    return false;
+                }
+            }
+            if filter.installed_only && !g.installed {
+                return false;
+            }
+            if filter.favorites_only && !g.favorite {
+                return false;
+            }
+            if filter.recent_only && !recent_ids.contains(&g.id) {
+                return false;
+            }
+            term.is_empty() || g.title.to_lowercase().contains(&term)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(id: &str, title: &str, source: &str, installed: bool) -> Game {
+        let mut g = Game::new(id, title, source);
+        g.installed = installed;
+        g
+    }
+
+    #[test]
+    fn instalados_filtra_por_loja() {
+        let games = vec![
+            game("steam:1", "A", "steam", true),
+            game("steam:2", "B", "steam", false),
+            game("heroic:1", "C", "heroic", true),
+            game("roms:1", "D", "roms", true),
+        ];
+        let filter = LibraryFilter {
+            source: Some("steam".into()),
+            installed_only: true,
+            ..Default::default()
+        };
+        let visible = filter_games(&games, &filter, &[]);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].id, "steam:1");
+        // Sem loja: todos os instalados, de qualquer fonte.
+        let filter = LibraryFilter { installed_only: true, ..Default::default() };
+        assert_eq!(filter_games(&games, &filter, &[]).len(), 3);
+    }
+
+    #[test]
+    fn filtros_combinam_favoritos_plataforma_e_busca() {
+        let mut a = game("roms:1", "Chrono Trigger", "roms", true);
+        a.platform = "SNES".into();
+        a.favorite = true;
+        let mut b = game("roms:2", "Chrono Cross", "roms", true);
+        b.platform = "PSX".into();
+        b.favorite = true;
+        let games = vec![a, b];
+        let filter = LibraryFilter {
+            platform: Some("SNES".into()),
+            favorites_only: true,
+            search: "chrono".into(),
+            ..Default::default()
+        };
+        let visible = filter_games(&games, &filter, &[]);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].title, "Chrono Trigger");
+    }
+
+    #[test]
+    fn mais_jogados_horas_da_fonte_e_uso_real() {
+        let mut config = Config::default();
+        config.demo_mode = true;
+        let mut library = Library::new(config);
+        library.games = vec![
+            game("steam:1", "Muito jogado", "steam", true),
+            game("roms:1", "ROM querida", "roms", true),
+            game("steam:2", "Nunca aberto", "steam", true),
+        ];
+        library.games[0].playtime_minutes = 600;
+        library.config.play_counts.insert("roms:1".into(), 10);
+        let ids = library.most_played_ids(12);
+        assert_eq!(ids, vec!["steam:1", "roms:1"]);
+        // Não instalado com muitas horas nunca entra no destaque.
+        library.games[2].installed = false;
+        library.games[2].playtime_minutes = 99999;
+        assert!(!library.most_played_ids(12).contains(&"steam:2".to_string()));
+        // Uso real pesado passa na frente de poucas horas.
+        library.games[0].playtime_minutes = 60;
+        assert_eq!(library.most_played_ids(12)[0], "roms:1");
     }
 }

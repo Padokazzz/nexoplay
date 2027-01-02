@@ -10,16 +10,17 @@
 <div id="backdrop"></div>
 <div id="app">
   <aside id="sidebar">
-    <div class="logo">NEXO<span>PLAY</span></div>
     <nav id="menu">
       <button class="menu-item focusable active" data-section="inicio">Biblioteca</button>
+      <button class="menu-item focusable" data-section="downloads">Downloads</button>
       <button class="menu-item focusable" data-section="contas">Contas</button>
       <button class="menu-item focusable" data-section="ajustes">Ajustes</button>
     </nav>
     <div class="sidebar-foot">
+      <div id="clock" class="clock"></div>
       <div id="library-count">—</div>
       <div id="gamepad-status" hidden>Controle não detectado</div>
-      <div class="hint">Setas / controle para navegar<br>Enter / A para abrir · Esc / B para voltar<br>Guide ou Select+Start: voltar ao NexoPlay</div>
+      <div class="hint">Setas / controle para navegar<br>Enter / A para abrir · Esc / B para voltar<br>Y: filtros · Guide ou Select+Start: voltar ao NexoPlay</div>
     </div>
   </aside>
 
@@ -32,6 +33,13 @@
     <!-- INÍCIO = BIBLIOTECA: a grade de jogos é a tela principal -->
     <section id="section-inicio" class="section active">
       <div id="activity-banner" hidden></div>
+      <div id="loading" class="loading" hidden>
+        <div class="skeleton hero-skeleton"></div>
+        <div class="skeleton-row"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+        <p>Carregando sua biblioteca…</p>
+      </div>
+      <div id="hero" hidden></div>
+      <div id="shelves"></div>
       <div class="toolbar">
         <input id="search" class="focusable" type="search" placeholder="Buscar jogo...">
         <div id="filters" class="filters"></div>
@@ -41,8 +49,10 @@
           <option value="installed_first">Instalados primeiro</option>
         </select>
       </div>
+      <h2 id="grid-title" class="area-title">Todos os jogos</h2>
       <div id="library-grid" class="game-grid"></div>
-      <p id="library-empty" class="empty" hidden>Nenhum jogo com esse filtro.</p>
+      <p id="library-empty" class="empty" hidden>Nenhum jogo com esse filtro.
+        <button id="clear-filters" class="chip focusable">Limpar filtros</button></p>
     </section>
 
     <!-- DOWNLOADS -->
@@ -104,6 +114,7 @@
       <div id="detail-source" class="detail-source"></div>
       <h2 id="detail-title"></h2>
       <div id="detail-meta" class="detail-meta"></div>
+      <div id="detail-extra" class="detail-meta"></div>
       <div id="detail-progress" class="progress" hidden>
         <div id="detail-progress-label" class="progress-label"></div>
         <div class="progress-track"><div id="detail-progress-bar" class="progress-bar"></div></div>
@@ -125,6 +136,18 @@
     <div class="detail-actions">
       <button id="confirm-yes" class="danger focusable">Apagar</button>
       <button id="confirm-no" class="primary focusable">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<div id="filter-panel" hidden>
+  <div class="filter-card">
+    <h2>Filtros</h2>
+    <div id="filter-groups"></div>
+    <div class="detail-actions">
+      <button id="filter-apply" class="primary focusable">Aplicar</button>
+      <button id="filter-clear" class="focusable">Limpar</button>
+      <button id="filter-close" class="focusable">Voltar</button>
     </div>
   </div>
 </div>

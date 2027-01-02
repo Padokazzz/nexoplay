@@ -325,6 +325,8 @@ fn pad_button(button: gilrs::Button) -> Option<PadButton> {
         Button::DPadDown => Some(PadButton::DPadDown),
         Button::South => Some(PadButton::South),
         Button::East => Some(PadButton::East),
+        // Y / Triangle abre o painel de filtros.
+        Button::North => Some(PadButton::North),
         // No gilrs, LeftTrigger/RightTrigger são os bumpers (LB/RB)
         // e LeftTrigger2/RightTrigger2 os gatilhos analógicos.
         // Aceitamos os dois: controle virtual do Moonlight pode

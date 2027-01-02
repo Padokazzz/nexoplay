@@ -22,9 +22,23 @@
     "category": "Game",
     "longDescription": "Reúne Steam, Heroic (Epic/GOG), Lutris (Ubisoft), Hydra e ROMs numa biblioteca única navegável por controle, abrindo cada jogo pela sua loja. Funciona em Linux, macOS e Windows.",
     "shortDescription": "Central de jogos estilo console",
-    "targets": "all"
+    "targets": "all",
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/udev/rules.d/70-nexoplay-gamepad.rules": "../packaging/70-nexoplay-gamepad.rules"
+        },
+        "postInstallScript": "./scripts/postinstall.sh"
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/udev/rules.d/70-nexoplay-gamepad.rules": "../packaging/70-nexoplay-gamepad.rules"
+        },
+        "postInstallScript": "./scripts/postinstall.sh"
+      }
+    }
   },
   "identifier": "com.github.padokazzz.nexoplay",
   "productName": "NexoPlay",
-  "version": "0.3.6"
+  "version": "0.3.7"
 }

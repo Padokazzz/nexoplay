@@ -99,6 +99,31 @@ fonte pode precisar de ajuste — as demais não são afetadas.
 
 ## Instalação
 
+### Pacote Linux (RPM/DEB, recomendado)
+
+Baixe o instalador da sua distro na página de
+[Releases](https://github.com/Padokazzz/nexoplay/releases) e instale:
+
+```bash
+sudo dnf install ./NexoPlay-*.rpm    # Nobara/Fedora
+sudo apt install ./NexoPlay_*.deb     # Debian/Ubuntu
+```
+
+O pacote já configura a **permissão do controle**: ele instala a
+regra udev `70-nexoplay-gamepad.rules`, que dá ao usuário da sessão
+acesso de leitura a gamepads (sem abrir teclado/mouse), e a
+pós-instalação recarrega as regras e reaplica nos dispositivos já
+conectados. Instalou, o controle funciona — sem grupo, sem script.
+
+Se você instalar de outro jeito (tarball, código-fonte, AppImage) e o
+controle não responder, o equivalente manual é entrar no grupo
+`input` e logar de novo:
+
+```bash
+sudo usermod -aG input "$USER"
+```
+
+
 Pré-requisito: **Python 3.10 ou mais novo** (já vem na maioria das
 distribuições Linux).
 

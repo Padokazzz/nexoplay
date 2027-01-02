@@ -1,0 +1,15 @@
+# NexoPlay: acesso ao controle para o usuário da sessão.
+# Sem isto, /dev/input/event* é root:input e quem não está no
+# grupo input não lê o gamepad (o controle "não funciona").
+# uaccess dá ACL só ao usuário logado na sessão ativa, e só
+# para dispositivos com capacidade de joystick/gamepad:
+# teclado e mouse continuam fechados.
+KERNEL=="event*", SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", TAG+="uaccess"
+KERNEL=="js*", SUBSYSTEM=="input", TAG+="uaccess"
+# Controle virtual (Moonlight/Sunshine) pode não trazer
+# ID_INPUT_JOYSTICK: casa pelo nome do dispositivo principal
+# (termina em Controller/Gamepad/Joystick; os companheiros
+# Keyboard/Mouse do mesmo controle não casam).
+KERNEL=="event*", SUBSYSTEM=="input", ATTR{name}=="*Controller", TAG+="uaccess"
+KERNEL=="event*", SUBSYSTEM=="input", ATTR{name}=="*Gamepad*", TAG+="uaccess"
+KERNEL=="event*", SUBSYSTEM=="input", ATTR{name}=="*Joystick*", TAG+="uaccess"
