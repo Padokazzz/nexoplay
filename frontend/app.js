@@ -90,7 +90,7 @@ function gameCard(game) {
   title.className = "card-title";
   title.textContent = game.title;
   body.appendChild(title);
-  const platform = game.platform || game.source_label;
+  const platform = game.downloading ? "Baixando…" : (game.platform || game.source_label);
   if (platform) {
     const meta = document.createElement("div");
     meta.className = "card-meta";
@@ -241,11 +241,15 @@ function openDetail(game) {
   $("#detail-title").textContent = game.title;
   const hours = game.playtime_minutes
     ? ` · ${Math.round(game.playtime_minutes / 60)} h jogadas` : "";
-  $("#detail-meta").textContent =
-    `${game.platform || ""} · ${game.installed ? "Instalado" : "Não instalado"}${hours}`;
-  $("#detail-play").textContent = game.installed ? "Jogar" : "Abrir no lançador";
+  const estado = game.downloading
+    ? "Baixando"
+    : game.installed ? "Instalado" : "Não instalado";
+  $("#detail-meta").textContent = `${game.platform || ""} · ${estado}${hours}`;
+  const play = $("#detail-play");
+  play.textContent = game.primary_label || (game.installed ? "Jogar" : "Abrir no lançador");
+  play.disabled = game.primary_enabled === false;
   $("#detail").hidden = false;
-  $("#detail-play").focus();
+  (play.disabled ? $("#detail-close") : play).focus();
 }
 
 function closeDetail() {
@@ -255,13 +259,42 @@ function closeDetail() {
 
 async function playDetail() {
   if (!state.detailGame) return;
-  const result = await api("/api/launch", {
+  const action = state.detailGame.primary_action || "play";
+  if (action === "downloading" || action === "none") return;
+  const path = action === "install" ? "/api/install" : "/api/launch";
+  const result = await api(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: state.detailGame.id }),
   });
   toast(result.message);
-  if (result.ok) closeDetail();
+  if (result.ok && action === "install") {
+    // Download acontece na loja: sincroniza em seguida e de novo
+    // depois, sem travar a navegação, para refletir o novo estado.
+    closeDetail();
+    syncSoon();
+  } else if (result.ok) {
+    closeDetail();
+  }
+}
+
+/* Sincroniza sem bloquear: atualiza a grade e, se o detalhe do
+   mesmo jogo estiver aberto, o estado dele. */
+let syncTimer = null;
+function syncSoon() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    try {
+      await api("/api/refresh", { method: "POST" });
+      await loadAll();
+      if (state.detailGame) {
+        const fresh = state.games.find((g) => g.id === state.detailGame.id);
+        if (fresh) openDetail(fresh);
+      }
+    } catch {
+      /* próxima sincronização manual resolve */
+    }
+  }, 4000);
 }
 
 /* Navegação espacial simples: setas movem o foco pelo elemento

@@ -2,7 +2,9 @@
 //!
 //! Lê o banco SQLite local `pga.db` em modo somente leitura. Jogos
 //! sincronizados aparecem mesmo sem instalação. A abertura usa o URI
-//! `lutris:rungame/<slug>` do próprio Lutris. Lutris é Linux; nos
+//! `lutris:rungame/<slug>` do próprio Lutris e, quando o banco local
+//! conhece o instalador, a instalação usa `lutris:install/<slug>`.
+//! Lutris é Linux; nos
 //! demais sistemas o arquivo não existe e a fonte fica vazia.
 
 use crate::config::Config;
@@ -19,11 +21,21 @@ pub fn discover(config: &Config) -> Vec<Game> {
     ) else {
         return Vec::new();
     };
-    let Ok(mut statement) = connection.prepare(
-        "SELECT name, slug, installed, runner, playtime, lastplayed \
+    // installer_slug existe nas versões atuais; sem ele, cai para
+    // a consulta básica e a instalação fica só pelo Lutris.
+    let with_installer = connection.prepare(
+        "SELECT name, slug, installed, runner, playtime, lastplayed, installer_slug \
          FROM games WHERE name IS NOT NULL AND slug IS NOT NULL",
-    ) else {
-        return Vec::new();
+    );
+    let mut statement = match with_installer {
+        Ok(statement) => statement,
+        Err(_) => match connection.prepare(
+            "SELECT name, slug, installed, runner, playtime, lastplayed, NULL \
+             FROM games WHERE name IS NOT NULL AND slug IS NOT NULL",
+        ) {
+            Ok(statement) => statement,
+            Err(_) => return Vec::new(),
+        },
     };
     let rows = statement.query_map([], |row| {
         Ok((
@@ -33,6 +45,7 @@ pub fn discover(config: &Config) -> Vec<Game> {
             row.get::<_, Option<String>>(3)?,
             row.get::<_, Option<f64>>(4)?,
             row.get::<_, Option<i64>>(5)?,
+            row.get::<_, Option<String>>(6)?,
         ))
     });
     let Ok(rows) = rows else {
@@ -40,10 +53,16 @@ pub fn discover(config: &Config) -> Vec<Game> {
     };
     let mut games = Vec::new();
     for row in rows.flatten() {
-        let (name, slug, installed, runner, playtime, lastplayed) = row;
+        let (name, slug, installed, runner, playtime, lastplayed, installer_slug) = row;
         let mut game = Game::new(format!("lutris:{slug}"), name, "lutris");
         game.installed = installed.unwrap_or(0) != 0;
         game.launch_command = vec!["lutris".to_string(), format!("lutris:rungame/{slug}")];
+        if !game.installed {
+            if let Some(installer) = installer_slug.filter(|s| !s.trim().is_empty()) {
+                game.install_command =
+                    vec!["lutris".to_string(), format!("lutris:install/{installer}")];
+            }
+        }
         game.playtime_minutes = (playtime.unwrap_or(0.0) * 60.0) as i64;
         game.last_played = lastplayed.unwrap_or(0);
         game.platform = runner.unwrap_or_else(|| "Lutris".to_string());

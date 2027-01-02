@@ -30,12 +30,18 @@ pub struct Game {
     pub title: String,
     pub source: String,
     pub installed: bool,
+    /// Download em andamento, quando a fonte informa (ex.: Steam).
+    pub downloading: bool,
     pub cover: String,
     /// Capa local no disco (ROMs). Nunca serializada: a interface
     /// pede a imagem pelo `id` e recebe uma data URI do núcleo.
     #[serde(skip)]
     pub cover_path: String,
     pub launch_command: Vec<String>,
+    /// Comando de instalação montado pela fonte no núcleo. Nunca
+    /// serializado: a interface só manda o `id`, como no launch.
+    #[serde(skip)]
+    pub install_command: Vec<String>,
     pub playtime_minutes: i64,
     pub last_played: i64,
     pub platform: String,
@@ -48,12 +54,32 @@ impl Game {
             title: title.into(),
             source: source.to_string(),
             installed: false,
+            downloading: false,
             cover: String::new(),
             cover_path: String::new(),
             launch_command: Vec::new(),
+            install_command: Vec::new(),
             playtime_minutes: 0,
             last_played: 0,
             platform: String::new(),
+        }
+    }
+
+    /// Ação primária do detalhe, como num console: instalado (ou
+    /// ROM local) joga; não instalado e instalável baixa e instala;
+    /// baixando só informa; sem instalador conhecido, abre o
+    /// lançador da fonte. Devolve (ação, rótulo, habilitado).
+    pub fn primary_action(&self) -> (&'static str, &'static str, bool) {
+        if self.downloading {
+            ("downloading", "Baixando…", false)
+        } else if self.installed || self.source == "roms" {
+            ("play", "Jogar", true)
+        } else if !self.install_command.is_empty() {
+            ("install", "Baixar e instalar", true)
+        } else if !self.launch_command.is_empty() {
+            ("open_launcher", "Abrir no lançador", true)
+        } else {
+            ("none", "Indisponível", false)
         }
     }
 
@@ -69,6 +95,10 @@ impl Game {
                 "has_local_cover".to_string(),
                 serde_json::Value::Bool(!self.cover_path.is_empty()),
             );
+            let (action, label, enabled) = self.primary_action();
+            map.insert("primary_action".to_string(), serde_json::Value::String(action.to_string()));
+            map.insert("primary_label".to_string(), serde_json::Value::String(label.to_string()));
+            map.insert("primary_enabled".to_string(), serde_json::Value::Bool(enabled));
             map.insert(
                 "launch_preview".to_string(),
                 serde_json::Value::String(self.launch_command.join(" ")),
@@ -92,6 +122,25 @@ mod tests {
         assert_eq!(source_label("steam"), "Steam");
         assert_eq!(source_label("roms"), "ROMs · EmuDeck");
         assert_eq!(source_label("desconhecida"), "desconhecida");
+    }
+
+    #[test]
+    fn acao_primaria_por_estado() {
+        let mut game = Game::new("steam:440", "TF2", "steam");
+        game.launch_command = vec!["steam".into()];
+        assert_eq!(game.primary_action(), ("open_launcher", "Abrir no lançador", true));
+        game.install_command = vec!["xdg-open".into(), "steam://install/440".into()];
+        assert_eq!(game.primary_action(), ("install", "Baixar e instalar", true));
+        game.downloading = true;
+        assert_eq!(game.primary_action(), ("downloading", "Baixando…", false));
+        game.downloading = false;
+        game.installed = true;
+        assert_eq!(game.primary_action(), ("play", "Jogar", true));
+        let rom = Game::new("roms:snes:x", "X", "roms");
+        assert_eq!(rom.primary_action().0, "play", "ROM local joga direto");
+        let json = game.to_json();
+        assert_eq!(json["primary_action"], "play");
+        assert!(json.get("install_command").is_none(), "comando não vaza");
     }
 
     #[test]

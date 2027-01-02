@@ -54,6 +54,22 @@ fn launch_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Val
     }
 }
 
+/// Baixa/instala um jogo pelo id; o meio é o que a fonte montou
+/// no núcleo (Steam, Heroic, Lutris). Nunca comando da interface.
+#[tauri::command]
+fn install_game(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
+    let library = state.library.lock().unwrap();
+    match library.by_id(&id) {
+        Some(game) => serde_json::to_value(launcher::install(game)).unwrap_or_default(),
+        None => serde_json::json!({
+            "ok": false,
+            "simulated": false,
+            "message": "Jogo não encontrado na biblioteca.",
+            "command": "",
+        }),
+    }
+}
+
 /// Configuração pública, com a chave da Steam sempre mascarada.
 #[tauri::command]
 fn get_config(state: tauri::State<'_, AppState>) -> serde_json::Value {
@@ -169,6 +185,7 @@ pub fn run() {
             refresh_library,
             get_cover,
             launch_game,
+            install_game,
             get_config,
             update_config
         ])

@@ -117,6 +117,10 @@ fn steam_game(appid: &str, title: &str, installed: bool) -> Game {
         "-applaunch".to_string(),
         appid.to_string(),
     ];
+    // Baixar é pela própria Steam: o protocolo abre a instalação
+    // nela, que cuida de fila, Proton e runtimes.
+    game.install_command =
+        super::heroic::open_url_command(&format!("steam://install/{appid}"));
     game.platform = "Steam".to_string();
     game
 }
@@ -153,7 +157,16 @@ pub fn installed_games(steam_root: &Path) -> BTreeMap<String, Game> {
             if appid.is_empty() || name.is_empty() {
                 continue;
             }
-            games.insert(appid.clone(), steam_game(appid, name, true));
+            let flags: u64 = data
+                .get("stateflags")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(4);
+            // StateFlags: 4 = totalmente instalado; bits de
+            // download/atualização em andamento abaixo.
+            let downloading = flags & (256 | 1024 | 262144 | 524288 | 1048576 | 2097152 | 4194304) != 0;
+            let mut game = steam_game(appid, name, flags & 4 != 0 && !downloading);
+            game.downloading = downloading;
+            games.insert(appid.clone(), game);
         }
     }
     games
@@ -212,7 +225,10 @@ pub fn merge(owned: BTreeMap<String, Game>, installed: BTreeMap<String, Game>) -
     let mut merged = owned;
     for (appid, game) in installed {
         match merged.get_mut(&appid) {
-            Some(existing) => existing.installed = true,
+            Some(existing) => {
+                existing.installed = game.installed;
+                existing.downloading = game.downloading;
+            }
             None => {
                 merged.insert(appid, game);
             }
@@ -307,6 +323,13 @@ mod tests {
         let mut games = vec![steam_game("2348590", "Proton 8.0", true)];
         retain_visible(&mut games, true);
         assert_eq!(games.len(), 1, "selecionado nos ajustes: aparece");
+    }
+
+    #[test]
+    fn instalar_e_pelo_protocolo_da_steam() {
+        let game = steam_game("440", "Team Fortress 2", false);
+        assert!(game.install_command.join(" ").contains("steam://install/440"));
+        assert_eq!(game.primary_action().0, "install");
     }
 
     #[test]

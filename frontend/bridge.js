@@ -21,6 +21,10 @@ const ROUTES = {
     command: "launch_game",
     args: (body) => ({ id: (body && body.id) || "" }),
   },
+  "POST /api/install": {
+    command: "install_game",
+    args: (body) => ({ id: (body && body.id) || "" }),
+  },
 };
 
 function routeFor(path, options) {

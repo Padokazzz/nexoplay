@@ -29,6 +29,10 @@ pub fn demo_games() -> Vec<Game> {
             let mut game = Game::new(format!("demo:{index}"), *title, source);
             game.installed = *installed;
             game.launch_command = vec!["nexoplay-demo".to_string(), title.to_string()];
+            if !*installed {
+                game.install_command =
+                    vec!["nexoplay-demo".to_string(), "install".to_string(), title.to_string()];
+            }
             game.platform = platform.to_string();
             game
         })

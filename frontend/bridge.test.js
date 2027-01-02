@@ -32,6 +32,15 @@ test("launch envia só o id do jogo", () => {
   assert.deepEqual(route.args(null), { id: "" });
 });
 
+test("install envia só o id do jogo", () => {
+  const route = routeFor("/api/install", { method: "POST" });
+  assert.equal(route.command, "install_game");
+  assert.deepEqual(route.args({ id: "heroic:epic:abc", comando: "rm -rf" }), {
+    id: "heroic:epic:abc",
+  });
+  assert.deepEqual(route.args(null), { id: "" });
+});
+
 test("bodyOf interpreta JSON e tolera lixo", () => {
   assert.deepEqual(bodyOf({ body: '{"id":"x"}' }), { id: "x" });
   assert.equal(bodyOf({ body: "não-json" }), null);

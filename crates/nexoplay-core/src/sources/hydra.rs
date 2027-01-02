@@ -102,12 +102,19 @@ pub fn discover(config: &Config) -> Vec<Game> {
                     .get("executablePath")
                     .map(|v| !v.is_null() && v.as_str() != Some(""))
                     .unwrap_or(false);
+            let downloading = ["isDownloading", "downloading"]
+                .iter()
+                .any(|k| entry.get(k).and_then(|v| v.as_bool()).unwrap_or(false));
             if let Some(existing) = games.get_mut(&object_id) {
                 existing.installed = existing.installed || downloaded;
+                existing.downloading = existing.downloading || downloading;
                 continue;
             }
             let mut game = Game::new(format!("hydra:{object_id}"), title, "hydra");
             game.installed = downloaded;
+            game.downloading = downloading && !downloaded;
+            // Sem instalador conhecido: baixar é pelo próprio Hydra,
+            // a ação primária abre o lançador e o retorno diz isso.
             game.cover = super::text_field(&entry, &["coverImageUrl", "cover"]);
             game.launch_command = vec![
                 "hydra".to_string(),

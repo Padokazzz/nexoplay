@@ -102,6 +102,18 @@ fn biblioteca_unifica_as_cinco_fontes() {
     let heroic = library.by_id("heroic:epic:abc").expect("heroic presente");
     assert!(!heroic.installed, "navegar sem instalar");
     assert!(heroic.launch_command.join(" ").contains("heroic://launch"));
+    assert!(heroic.launch_command.join(" ").contains("runner=legendary"));
+    assert_eq!(heroic.primary_action(), ("install", "Baixar e instalar", true));
+    assert!(!heroic.install_command.is_empty());
+
+    // Steam instala pelo protocolo dela; instalado joga direto.
+    assert!(steam.install_command.join(" ").contains("steam://install/440"));
+    assert_eq!(steam.primary_action().0, "play");
+    let payload_heroic = library.payload()["games"]
+        .as_array().unwrap().iter()
+        .find(|g| g["id"] == "heroic:epic:abc").unwrap().clone();
+    assert_eq!(payload_heroic["primary_action"], "install");
+    assert!(payload_heroic.get("install_command").is_none());
 
     let lutris = library.by_id("lutris:far-cry-6").expect("lutris presente");
     assert!(lutris.installed);
