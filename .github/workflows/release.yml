@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Gerar artefatos da prova de conceito
-        run: ./scripts/build_release.sh
+        run: bash ./scripts/build_release.sh
       - name: Anexar ao release
         env:
           GH_TOKEN: ${{ github.token }}
