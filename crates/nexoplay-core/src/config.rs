@@ -450,7 +450,6 @@ mod tests {
             serde_json::json!(["steam:440"])
         );
     }
-    }
 
     #[test]
     fn moonlight_overlay_desligado_por_padrao_e_editavel() {
