@@ -43,6 +43,10 @@
 
     <!-- INÍCIO = BIBLIOTECA: a grade de jogos é a tela principal -->
     <section id="section-inicio" class="section active">
+      <div id="update-banner" class="update-banner" hidden>
+        <span id="update-banner-text"></span>
+        <button id="update-banner-btn" class="chip focusable">Ver atualização</button>
+      </div>
       <div id="activity-banner" hidden></div>
       <div id="loading" class="loading" hidden>
         <div class="skeleton hero-skeleton"></div>
@@ -117,6 +121,18 @@
           <input id="demo-mode" class="focusable" type="checkbox">
           Modo de demonstração
         </label>
+        <label class="check">
+          <input id="auto-check-updates" class="focusable" type="checkbox">
+          Verificar atualizações automaticamente ao abrir
+        </label>
+        <div class="update-box">
+          <div id="update-versions" class="update-versions">Versão atual: —</div>
+          <div id="update-settings-status" class="settings-hint update-status-line"></div>
+          <div class="detail-actions">
+            <button type="button" id="check-updates-btn" class="focusable">Verificar atualizações</button>
+            <button type="button" id="open-update-modal-btn" class="primary focusable" hidden>Atualizar agora</button>
+          </div>
+        </div>
         <button type="submit" class="primary focusable">Salvar ajustes</button>
       </form>
     </section>
@@ -180,6 +196,25 @@
     </div>
     <div class="detail-actions">
       <button id="collection-close" class="focusable">Voltar</button>
+    </div>
+  </div>
+</div>
+
+<div id="update-modal" hidden>
+  <div class="filter-card">
+    <h2 id="update-modal-title">Atualização do NexoPlay</h2>
+    <div id="update-modal-versions" class="detail-meta"></div>
+    <pre id="update-modal-notes" class="update-notes"></pre>
+    <div id="update-modal-progress" class="progress" hidden>
+      <div id="update-modal-progress-label" class="progress-label"></div>
+      <div class="progress-track"><div id="update-modal-progress-bar" class="progress-bar"></div></div>
+    </div>
+    <p id="update-modal-hint" class="detail-meta" hidden></p>
+    <div class="detail-actions">
+      <button id="update-confirm" class="primary focusable" hidden>Baixar e instalar</button>
+      <button id="update-release-page" class="primary focusable" hidden>Abrir página da release</button>
+      <button id="update-restart" class="primary focusable" hidden>Reiniciar NexoPlay</button>
+      <button id="update-cancel" class="focusable">Cancelar</button>
     </div>
   </div>
 </div>

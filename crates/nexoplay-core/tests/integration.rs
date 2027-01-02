@@ -305,3 +305,47 @@ fn energia_recusa_sem_confirmacao_e_simula_com_dry_run() {
     assert!(exit.exit_app);
     std::env::remove_var("NEXOPLAY_DRY_RUN");
 }
+
+#[test]
+fn atualizacao_github_decide_asset_e_plano_sem_rede() {
+    use nexoplay_core::updater::{
+        decide_install_plan, evaluate_update, package_format_of, PackageFormat, PlatformTarget,
+        TargetOs, UpdateDecision,
+    };
+
+    let fake_api = r#"[
+      {
+        "tag_name": "v0.4.0-teste",
+        "name": "NexoPlay 0.4.0",
+        "body": "Novidades da versão",
+        "html_url": "https://github.com/Padokazzz/nexoplay/releases/tag/v0.4.0-teste",
+        "draft": false,
+        "prerelease": true,
+        "assets": [
+          { "name": "nexoplay-0.4.0-1.x86_64.rpm", "browser_download_url": "https://example.com/app.rpm", "size": 2048 }
+        ]
+      }
+    ]"#;
+
+    let target = PlatformTarget {
+        os: TargetOs::Linux,
+        arch: "x86_64".into(),
+        linux_pkg: Some(PackageFormat::Rpm),
+    };
+    let decision = evaluate_update("0.3.8", fake_api, &target);
+    match decision {
+        UpdateDecision::Available {
+            latest_version,
+            asset,
+            ..
+        } => {
+            assert_eq!(latest_version, "0.4.0-teste");
+            let asset = asset.expect("asset RPM");
+            let format = package_format_of(&asset.name);
+            let plan = decide_install_plan("/tmp/app.rpm", format, TargetOs::Linux);
+            assert_eq!(plan.primary_command[0], "pkexec");
+            assert!(plan.fallback_open_command.is_some());
+        }
+        other => panic!("esperava Available, veio {other:?}"),
+    }
+}

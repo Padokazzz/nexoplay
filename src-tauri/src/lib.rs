@@ -5,6 +5,8 @@
 //! a interface pede a biblioteca, envia só o `id` para abrir um jogo
 //! e nunca monta comando algum.
 
+mod updater_cmd;
+
 use nexoplay_core::config::Config;
 use nexoplay_core::gamepad::{NavAction, PadAxis, PadButton, PadMapper, PadPresence};
 use nexoplay_core::launcher;
@@ -26,9 +28,8 @@ struct AppState {
     /// Geração do acompanhamento de sessão: lançar outro jogo
     /// aposenta o vigia anterior.
     session_generation: AtomicU64,
-    /// Jogo atualmente aberto pelo NexoPlay, para avisar antes de
-    /// desligar/reiniciar/sair.
     active_game: Mutex<Option<ActiveGame>>,
+    update: updater_cmd::SharedUpdate,
 }
 
 /// Traz o NexoPlay para a frente, como o botão Home de um
@@ -598,11 +599,76 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
     });
 }
 
+#[tauri::command]
+async fn check_updates(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    manual: bool,
+) -> Result<serde_json::Value, String> {
+    let version = app.package_info().version.to_string();
+    let shared = state.update.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        updater_cmd::check_updates_sync(&shared, &version, manual)
+    })
+    .await
+    .map_err(|e| format!("Falha ao verificar atualizações: {e}"))?;
+    Ok(serde_json::to_value(status).unwrap_or_default())
+}
+
+#[tauri::command]
+fn get_update_status(state: tauri::State<'_, AppState>) -> serde_json::Value {
+    let st = state.update.lock().unwrap().clone();
+    serde_json::to_value(st).unwrap_or_default()
+}
+
+#[tauri::command]
+fn start_update(state: tauri::State<'_, AppState>, confirmed: bool) -> serde_json::Value {
+    let st = updater_cmd::start_update_async(state.update.clone(), confirmed);
+    serde_json::to_value(st).unwrap_or_default()
+}
+
+#[tauri::command]
+fn open_release_page(state: tauri::State<'_, AppState>) -> serde_json::Value {
+    let url = state
+        .update
+        .lock()
+        .unwrap()
+        .release_url
+        .clone()
+        .unwrap_or_else(|| nexoplay_core::updater::GITHUB_RELEASES_PAGE.to_string());
+    match updater_cmd::open_url(&url) {
+        Ok(()) => serde_json::json!({ "ok": true }),
+        Err(message) => serde_json::json!({ "ok": false, "message": message }),
+    }
+}
+
+#[tauri::command]
+fn restart_app(app: tauri::AppHandle, confirmed: bool) -> serde_json::Value {
+    if !confirmed {
+        return serde_json::json!({
+            "ok": false,
+            "message": "Confirmação obrigatória para reiniciar o NexoPlay."
+        });
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).spawn();
+    }
+    app.exit(0);
+    serde_json::json!({ "ok": true })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let library = Library::new(Config::load());
+    let shared_update = std::sync::Arc::new(Mutex::new(
+        updater_cmd::UpdateStatus::initial(env!("CARGO_PKG_VERSION")),
+    ));
+    let setup_update = shared_update.clone();
     tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
+            if let Ok(mut st) = setup_update.lock() {
+                st.current_version = app.package_info().version.to_string();
+            }
             spawn_gamepad_thread(app.handle().clone());
             // Primeiro plano ao abrir (por cima da Steam); ao
             // lançar um jogo, o always-on-top é solto.
@@ -616,6 +682,7 @@ pub fn run() {
             library: Mutex::new(library),
             session_generation: AtomicU64::new(0),
             active_game: Mutex::new(None),
+            update: shared_update,
         })
         .invoke_handler(tauri::generate_handler![
             get_library,
@@ -632,7 +699,12 @@ pub fn run() {
             get_power_state,
             execute_power_action,
             get_config,
-            update_config
+            update_config,
+            check_updates,
+            get_update_status,
+            start_update,
+            open_release_page,
+            restart_app
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o NexoPlay");
