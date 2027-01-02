@@ -1,0 +1,46 @@
+name: Tauri (Linux, macOS e Windows)
+
+# Etapa 2: base Tauri multiplataforma. O núcleo Rust e a ponte da
+# interface testam nos três sistemas; o app Tauri compila nos três
+# (Linux inclui Nobara e demais distros via AppImage na etapa de
+# empacotamento).
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+jobs:
+  core-e-interface:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Testes unitários e de integração do núcleo
+        run: cargo test -p nexoplay-core
+      - name: Testes da ponte interface/núcleo
+        run: node --test frontend/bridge.test.js
+
+  app-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Dependências gráficas do Linux (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - name: Compilar o app Tauri
+        run: cargo check -p nexoplay
