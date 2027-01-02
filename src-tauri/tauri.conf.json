@@ -1,1 +1,29 @@
-{"$schema":"https://schema.tauri.app/config/2","app":{"security":{"csp":"default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'"},"windows":[{"fullscreen":true,"resizable":true,"title":"NexoPlay"}]},"build":{"frontendDist":"../frontend"},"bundle":{"active":true,"category":"Game","longDescription":"Reúne Steam, Heroic (Epic/GOG), Lutris (Ubisoft), Hydra e ROMs numa biblioteca única navegável por controle, abrindo cada jogo pela sua loja. Funciona em Linux, macOS e Windows.","shortDescription":"Central de jogos estilo console","targets":"all"},"identifier":"com.github.padokazzz.nexoplay","productName":"NexoPlay","version":"0.2.0"}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    },
+    "windows": [
+      {
+        "fullscreen": true,
+        "resizable": true,
+        "title": "NexoPlay"
+      }
+    ],
+    "withGlobalTauri": true
+  },
+  "build": {
+    "frontendDist": "../frontend"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Game",
+    "longDescription": "Reúne Steam, Heroic (Epic/GOG), Lutris (Ubisoft), Hydra e ROMs numa biblioteca única navegável por controle, abrindo cada jogo pela sua loja. Funciona em Linux, macOS e Windows.",
+    "shortDescription": "Central de jogos estilo console",
+    "targets": "all"
+  },
+  "identifier": "com.github.padokazzz.nexoplay",
+  "productName": "NexoPlay",
+  "version": "0.2.2"
+}
