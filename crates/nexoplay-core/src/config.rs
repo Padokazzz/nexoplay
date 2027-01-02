@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
-pub const EDITABLE_FIELDS: [&str; 15] = [
+pub const EDITABLE_FIELDS: [&str; 16] = [
     "steam_id",
     "steam_api_key",
     "steam_path",
@@ -24,6 +24,7 @@ pub const EDITABLE_FIELDS: [&str; 15] = [
     "emulator_commands",
     "demo_mode",
     "show_steam_tools",
+    "show_launchers",
     "moonlight_overlay",
     "favorites",
     "sort_order",
@@ -227,6 +228,9 @@ pub struct Config {
     /// Mostrar ferramentas da Steam (Proton, runtimes, Steamworks)
     /// na biblioteca. Padrão: ocultas, só aparecem se selecionado.
     pub show_steam_tools: bool,
+    /// Mostrar lançadores (Ubisoft Connect, Epic Games Launcher,
+    /// EA app...) na biblioteca. Padrão: ocultos, não são jogos.
+    pub show_launchers: bool,
     /// Abrir por cima da Steam ao abrir o Steam Big Picture pelo
     /// Moonlight (integração com o Sunshine local). Padrão desligado.
     pub moonlight_overlay: bool,
@@ -256,6 +260,7 @@ impl Default for Config {
             emulator_commands: default_emulators(),
             demo_mode: false,
             show_steam_tools: false,
+            show_launchers: false,
             moonlight_overlay: false,
             favorites: Vec::new(),
             sort_order: "name".to_string(),
@@ -404,6 +409,15 @@ mod tests {
         assert!(config.show_steam_tools);
         config.update(&serde_json::json!({"show_steam_tools": false}));
         assert!(!config.show_steam_tools);
+    }
+
+    #[test]
+    fn lancadores_ocultos_por_padrao_e_editaveis() {
+        let mut config = Config::default();
+        assert!(!config.show_launchers);
+        assert_eq!(config.public_json()["show_launchers"], false);
+        config.update(&serde_json::json!({"show_launchers": true}));
+        assert!(config.show_launchers);
     }
 
     #[test]

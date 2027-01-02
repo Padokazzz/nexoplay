@@ -256,6 +256,7 @@ function renderSettings() {
   $("#emulators").value = JSON.stringify(state.config.emulator_commands || {}, null, 2);
   $("#demo-mode").checked = Boolean(state.config.demo_mode);
   $("#show-steam-tools").checked = Boolean(state.config.show_steam_tools);
+  $("#show-launchers").checked = Boolean(state.config.show_launchers);
   $("#moonlight-overlay").checked = Boolean(state.config.moonlight_overlay);
   $("#sort-order").value = state.config.sort_order || "name";
 }
@@ -610,6 +611,7 @@ $("#settings").addEventListener("submit", async (event) => {
     emulator_commands: emulators,
     demo_mode: $("#demo-mode").checked,
     show_steam_tools: $("#show-steam-tools").checked,
+    show_launchers: $("#show-launchers").checked,
     moonlight_overlay: $("#moonlight-overlay").checked,
   });
   toast(

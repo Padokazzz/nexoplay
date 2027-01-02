@@ -17,6 +17,77 @@ pub fn source_label(source: &str) -> &str {
     }
 }
 
+/// Lançadores conhecidos que algumas fontes (principalmente o
+/// Lutris) listam como se fossem jogos. Não são jogos: ficam fora
+/// da biblioteca e do destaque, salvo se o usuário selecionar
+/// "mostrar lançadores" nos ajustes. Casamento exato por nome/slug
+/// normalizado, para não esconder jogo de verdade com nome parecido
+/// (SteamWorld, Epic Mickey, "Origin: ..." continuam aparecendo).
+const LAUNCHER_NAMES: [&str; 24] = [
+    "ubisoft connect",
+    "ubisoft connect launcher",
+    "uplay",
+    "epic games launcher",
+    "epic games store",
+    "ea app",
+    "ea desktop",
+    "origin",
+    "battle net",
+    "battlenet",
+    "blizzard battle net",
+    "gog galaxy",
+    "gog galaxy 2 0",
+    "heroic",
+    "heroic games launcher",
+    "lutris",
+    "steam",
+    "steam client",
+    "rockstar games launcher",
+    "xbox app",
+    "microsoft store",
+    "amazon games",
+    "itch",
+    "itch io app",
+];
+
+fn normalize_name(text: &str) -> String {
+    let mut out = String::new();
+    let mut last_space = true;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            out.extend(ch.to_lowercase());
+            last_space = false;
+        } else if !last_space {
+            out.push(' ');
+            last_space = true;
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Esta entrada é um lançador, não um jogo? Olha o título e o
+/// slug embutido no id (ex.: `lutris:ubisoft-connect`).
+pub fn is_launcher(game: &Game) -> bool {
+    if game.source == "roms" {
+        return false;
+    }
+    if LAUNCHER_NAMES.contains(&normalize_name(&game.title).as_str()) {
+        return true;
+    }
+    let slug = game.id.splitn(2, ':').nth(1).unwrap_or("");
+    // ROMs têm id com console no meio; lançador não é ROM.
+    LAUNCHER_NAMES.contains(&normalize_name(slug).as_str())
+}
+
+/// Remove os lançadores da lista, salvo se `show_launchers`
+/// estiver selecionado nos ajustes.
+pub fn retain_non_launchers(games: &mut Vec<Game>, show_launchers: bool) {
+    if show_launchers {
+        return;
+    }
+    games.retain(|game| !is_launcher(game));
+}
+
 /// Atividade atual de um jogo, para feedback visual de console:
 /// baixando, preparando shaders, abrindo, instalado ou erro.
 /// `percent` só existe quando a fonte informa de verdade; nunca
@@ -315,6 +386,43 @@ mod tests {
         assert_eq!(game.to_json()["activity"]["state"], "error");
         // Erro não trava o jogo instalado: Jogar continua disponível.
         assert_eq!(game.primary_action().0, "play");
+    }
+
+    #[test]
+    fn lancadores_fora_da_biblioteca_sem_esconder_jogo_parecido() {
+        for (id, title, source) in [
+            ("lutris:ubisoft-connect", "Ubisoft Connect", "lutris"),
+            ("lutris:uplay", "Uplay", "lutris"),
+            ("lutris:epic-games-launcher", "Epic Games Launcher", "lutris"),
+            ("lutris:ea-app", "EA app", "lutris"),
+            ("lutris:origin", "Origin", "lutris"),
+            ("lutris:battlenet", "Battle.net", "lutris"),
+            ("lutris:gog-galaxy", "GOG Galaxy", "lutris"),
+            ("heroic:heroic", "Heroic", "heroic"),
+            ("lutris:lutris", "Lutris", "lutris"),
+            ("steam:steam", "Steam", "steam"),
+            // Slug manda mesmo com título diferente.
+            ("lutris:ubisoft-connect", "Ubisoft", "lutris"),
+        ] {
+            assert!(is_launcher(&Game::new(id, title, source)), "{title}");
+        }
+        for (id, title, source) in [
+            ("steam:218620", "SteamWorld Dig", "steam"),
+            ("heroic:epic-mickey", "Epic Mickey", "heroic"),
+            ("lutris:assassins-creed", "Assassin's Creed", "lutris"),
+            ("roms:snes:steam", "Steam", "roms"),
+        ] {
+            assert!(!is_launcher(&Game::new(id, title, source)), "{title}");
+        }
+        let mut games = vec![
+            Game::new("lutris:ubisoft-connect", "Ubisoft Connect", "lutris"),
+            Game::new("steam:440", "Team Fortress 2", "steam"),
+        ];
+        retain_non_launchers(&mut games, false);
+        assert_eq!(games.len(), 1);
+        let mut games = vec![Game::new("lutris:ubisoft-connect", "Ubisoft Connect", "lutris")];
+        retain_non_launchers(&mut games, true);
+        assert_eq!(games.len(), 1, "selecionado nos ajustes, aparece");
     }
 
     #[test]

@@ -29,7 +29,10 @@ impl Library {
     }
 
     pub fn refresh(&mut self) {
-        let found = sources::discover_all(&self.config);
+        let mut found = sources::discover_all(&self.config);
+        // Lançador não é jogo: fora da biblioteca e do destaque,
+        // salvo se selecionado nos ajustes.
+        crate::models::retain_non_launchers(&mut found, self.config.show_launchers);
         self.is_demo = self.config.demo_mode || found.is_empty();
         self.games = if self.is_demo { demo_games() } else { found };
         self.apply_user_data();
@@ -106,6 +109,7 @@ impl Library {
                     fresh.append(&mut games);
                 }
             }
+            crate::models::retain_non_launchers(&mut fresh, self.config.show_launchers);
             for updated in fresh {
                 match self.games.iter_mut().find(|g| g.id == updated.id) {
                     Some(game) => {
@@ -238,6 +242,7 @@ impl Library {
         );
         let mut steam_games = sources::steam::merge(owned, installed);
         sources::steam::retain_visible(&mut steam_games, self.config.show_steam_tools);
+        crate::models::retain_non_launchers(&mut steam_games, self.config.show_launchers);
         self.games.retain(|g| g.source != "steam");
         self.games.extend(steam_games);
         self.is_demo = self.config.demo_mode;
