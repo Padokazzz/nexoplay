@@ -17,6 +17,8 @@ const state = {
   detailGame: null,
   recent: [],
   lastFocusedId: null,
+  updateStatus: null,
+  updateCheckedOnBoot: false,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -258,7 +260,9 @@ function renderSettings() {
   $("#show-steam-tools").checked = Boolean(state.config.show_steam_tools);
   $("#show-launchers").checked = Boolean(state.config.show_launchers);
   $("#moonlight-overlay").checked = Boolean(state.config.moonlight_overlay);
+  $("#auto-check-updates").checked = state.config.auto_check_updates !== false;
   $("#sort-order").value = state.config.sort_order || "name";
+  renderUpdateUI();
 }
 
 function renderAll() {
@@ -284,6 +288,14 @@ async function loadAll() {
   renderAll();
   renderActivityBanner();
   maybePollActivity();
+  if (!state.updateCheckedOnBoot) {
+    state.updateCheckedOnBoot = true;
+    if (state.config && state.config.auto_check_updates !== false) {
+      checkUpdates(false);
+    } else {
+      refreshUpdateStatus();
+    }
+  }
 }
 
 async function saveConfig(values) {
@@ -412,11 +424,13 @@ function syncSoon() {
 function focusables() {
   const root = !$("#confirm").hidden
     ? $("#confirm")
-    : !$("#filter-panel").hidden
-      ? $("#filter-panel")
-      : $("#detail").hidden ? document : $("#detail");
+    : !$("#update-modal").hidden
+      ? $("#update-modal")
+      : !$("#filter-panel").hidden
+        ? $("#filter-panel")
+        : $("#detail").hidden ? document : $("#detail");
   return [...root.querySelectorAll(".focusable, button, input, textarea")]
-    .filter((el) => el.offsetParent !== null && !el.disabled);
+    .filter((el) => el.offsetParent !== null && !el.disabled && !el.closest("[hidden]"));
 }
 
 function moveFocus(dx, dy) {
@@ -455,7 +469,10 @@ document.addEventListener("keydown", (event) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail();
+    if (!$("#confirm").hidden) closeConfirm();
+    else if (!$("#update-modal").hidden) closeUpdateModal();
+    else if (!$("#filter-panel").hidden) closeFilterPanel();
+    else closeDetail();
     return;
   }
   if (typing) return;
@@ -479,6 +496,7 @@ document.addEventListener("keydown", (event) => {
    o jogo): biblioteca na frente, foco no card do jogo. */
 function returnToLibrary(gameId) {
   if (!$("#confirm").hidden) closeConfirm();
+  if (!$("#update-modal").hidden) $("#update-modal").hidden = true;
   $("#detail").hidden = true;
   state.detailGame = null;
   showSection("inicio");
@@ -504,7 +522,12 @@ const NAV_ACTIONS = {
     if (el && el !== document.body) el.click();
     else ensureInitialFocus();
   },
-  back: () => { if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail(); },
+  back: () => {
+    if (!$("#confirm").hidden) closeConfirm();
+    else if (!$("#update-modal").hidden) closeUpdateModal();
+    else if (!$("#filter-panel").hidden) closeFilterPanel();
+    else closeDetail();
+  },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
   home: () => returnToLibrary(),
@@ -613,6 +636,7 @@ $("#settings").addEventListener("submit", async (event) => {
     show_steam_tools: $("#show-steam-tools").checked,
     show_launchers: $("#show-launchers").checked,
     moonlight_overlay: $("#moonlight-overlay").checked,
+    auto_check_updates: $("#auto-check-updates").checked,
   });
   toast(
     (result && (result.moonlight_overlay_error || result.moonlight_overlay_message)) ||
@@ -1031,3 +1055,165 @@ function renderClock() {
 }
 renderClock();
 setInterval(renderClock, 30000);
+
+/* Atualização do próprio app direto do GitHub:
+   aviso discreto sem roubar foco, modal com confirmação segura e
+   progresso real quando informado. */
+let updatePollTimer = null;
+let updateReturnFocus = null;
+
+async function refreshUpdateStatus() {
+  try {
+    state.updateStatus = await api("/api/update/status");
+    renderUpdateUI();
+  } catch { /* fora do Tauri sem endpoint */ }
+}
+
+async function checkUpdates(manual) {
+  if (manual) {
+    $("#update-settings-status").textContent = "Verificando atualizações…";
+  }
+  try {
+    const status = await api("/api/update/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ manual: Boolean(manual) }),
+    });
+    state.updateStatus = status;
+    renderUpdateUI();
+    if (manual && status && status.message) toast(status.message);
+  } catch {
+    if (manual) {
+      $("#update-settings-status").textContent =
+        "Não foi possível verificar atualizações agora.";
+      toast("Não foi possível verificar atualizações agora.");
+    }
+  }
+}
+
+function renderUpdateUI() {
+  const st = state.updateStatus;
+  const banner = $("#update-banner");
+  const versions = $("#update-versions");
+  const statusEl = $("#update-settings-status");
+  const openBtn = $("#open-update-modal-btn");
+  if (!st) return;
+
+  if (versions) {
+    versions.textContent = st.latest_version
+      ? `Versão atual: ${st.current_version} · Disponível: ${st.latest_version}`
+      : `Versão atual: ${st.current_version}`;
+  }
+  if (statusEl) statusEl.textContent = st.message || "";
+  if (openBtn) openBtn.hidden = st.state !== "available";
+
+  if (banner) {
+    const showBanner = st.state === "available";
+    banner.hidden = !showBanner;
+    if (showBanner) {
+      $("#update-banner-text").textContent =
+        `Nova versão do NexoPlay disponível: ${st.latest_version}`;
+    }
+  }
+  if (!$("#update-modal").hidden) renderUpdateModal();
+}
+
+function openUpdateModal() {
+  updateReturnFocus = document.activeElement;
+  renderUpdateModal();
+  $("#update-modal").hidden = false;
+  // Foco inicial sempre na opção segura (Cancelar/Voltar).
+  $("#update-cancel").focus();
+}
+
+function closeUpdateModal() {
+  $("#update-modal").hidden = true;
+  if (updateReturnFocus && updateReturnFocus.offsetParent !== null) {
+    updateReturnFocus.focus();
+  }
+}
+
+function renderUpdateModal() {
+  const st = state.updateStatus;
+  if (!st) return;
+  $("#update-modal-versions").textContent = st.latest_version
+    ? `Versão atual: ${st.current_version} → Nova versão: ${st.latest_version}`
+    : `Versão atual: ${st.current_version}`;
+  const notes = $("#update-modal-notes");
+  notes.textContent = st.notes_summary || "Sem notas nesta release.";
+  notes.hidden = !st.notes_summary;
+
+  const active = ["downloading", "verifying", "installing"].includes(st.state);
+  const progress = $("#update-modal-progress");
+  progress.hidden = !active;
+  if (active) {
+    const pctText = st.percent != null ? ` (${st.percent}%)` : "";
+    $("#update-modal-progress-label").textContent = `${st.message}${pctText}`;
+    const bar = $("#update-modal-progress-bar");
+    bar.className = "progress-bar" + (st.percent == null ? " indeterminate" : "");
+    bar.style.width = st.percent == null ? "" : `${st.percent}%`;
+  }
+
+  const hint = $("#update-modal-hint");
+  hint.hidden = !st.message || active;
+  hint.textContent = st.message || "";
+
+  const canInstall = st.state === "available" && st.has_compatible_asset;
+  const noAsset = st.state === "available" && !st.has_compatible_asset;
+  const installed = st.state === "installed";
+
+  $("#update-confirm").hidden = !canInstall;
+  $("#update-release-page").hidden = !noAsset;
+  $("#update-restart").hidden = !installed;
+  $("#update-cancel").textContent = installed ? "Depois" : "Cancelar";
+}
+
+function pollUpdateStatus() {
+  clearTimeout(updatePollTimer);
+  updatePollTimer = setTimeout(async () => {
+    await refreshUpdateStatus();
+    const st = state.updateStatus;
+    if (st && ["downloading", "verifying", "installing"].includes(st.state)) {
+      pollUpdateStatus();
+    } else if (st && st.state === "installed" && !$("#update-modal").hidden) {
+      $("#update-cancel").focus();
+    }
+  }, 400);
+}
+
+$("#update-banner-btn").addEventListener("click", openUpdateModal);
+$("#open-update-modal-btn").addEventListener("click", openUpdateModal);
+$("#check-updates-btn").addEventListener("click", () => checkUpdates(true));
+$("#update-cancel").addEventListener("click", closeUpdateModal);
+$("#update-modal").addEventListener("click", (event) => {
+  if (event.target.id === "update-modal") closeUpdateModal();
+});
+$("#update-confirm").addEventListener("click", async () => {
+  const res = await api("/api/update/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmed: true }),
+  });
+  state.updateStatus = res;
+  renderUpdateUI();
+  pollUpdateStatus();
+});
+$("#update-release-page").addEventListener("click", async () => {
+  const res = await api("/api/update/release-page", { method: "POST" });
+  if (res && !res.ok && res.message) toast(res.message);
+});
+$("#update-restart").addEventListener("click", () => {
+  const hasActiveGame = state.games.some(
+    (g) => g.activity && g.activity.state === "launching"
+  );
+  const text = hasActiveGame
+    ? "Há um jogo aberto recentemente. Feche-o antes ou confirme para reiniciar apenas o NexoPlay agora."
+    : "Reiniciar o NexoPlay agora para abrir na versão atualizada?";
+  askConfirm("Reiniciar NexoPlay?", text, async () => {
+    await api("/api/update/restart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirmed: true }),
+    });
+  });
+});

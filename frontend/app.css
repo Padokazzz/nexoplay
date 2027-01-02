@@ -418,3 +418,29 @@ input:focus, textarea:focus, select:focus {
 .hero-card { animation: section-in .25s ease; }
 .game-row { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { .game-row { scroll-behavior: auto; } }
+
+/* Atualização do app */
+.update-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  background: linear-gradient(90deg, rgba(229,50,62,.16), rgba(124,58,237,.16));
+  border: 1px solid rgba(229,50,62,.45); border-radius: var(--radius);
+  padding: 10px 16px; margin-bottom: 16px; font-size: 14px;
+}
+.update-banner[hidden] { display: none; }
+.update-box {
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px 18px; margin: 14px 0 20px;
+}
+.update-versions { font-weight: 700; margin-bottom: 6px; }
+.update-status-line { margin: 0 0 14px 0; }
+#update-modal {
+  position: fixed; inset: 0; background: rgba(0,0,0,.82); z-index: 32;
+  display: flex; align-items: center; justify-content: center;
+}
+#update-modal[hidden] { display: none; }
+.update-notes {
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px 16px; margin: 12px 0 18px;
+  color: var(--text); font-family: inherit; font-size: 14px;
+  line-height: 1.55; white-space: pre-wrap; max-height: 220px; overflow-y: auto;
+}

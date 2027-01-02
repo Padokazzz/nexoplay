@@ -82,6 +82,9 @@ configurações, saves e compatibilidade já resolvidos.
   `node_modules`, sem serviço em segundo plano.
 - **Modo de demonstração** — sem nenhuma conta configurada, ele abre com
   uma biblioteca de exemplo rotulada, para testar a navegação na hora.
+- **Atualização direto do GitHub** — verifica novas releases
+  automaticamente ao abrir (configurável em *Ajustes*) ou manualmente,
+  valida SHA-256 quando disponível e só baixa e instala após confirmação.
 
 ## Fontes suportadas
 
