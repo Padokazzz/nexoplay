@@ -407,16 +407,36 @@ function syncSoon() {
   }, 4000);
 }
 
-/* Navegação espacial simples: setas movem o foco pelo elemento
-   visível mais próximo na direção pedida. */
+/* Navegação espacial previsível: setas/direcional movem o foco pelo
+   elemento visível mais próximo na direção pedida, sem prender em seções
+   e preservando transição limpa entre prateleiras, grade e menu lateral. */
 function focusables() {
   const root = !$("#confirm").hidden
     ? $("#confirm")
     : !$("#filter-panel").hidden
       ? $("#filter-panel")
       : $("#detail").hidden ? document : $("#detail");
-  return [...root.querySelectorAll(".focusable, button, input, textarea")]
-    .filter((el) => el.offsetParent !== null && !el.disabled);
+  return [...root.querySelectorAll(".focusable, button, input, textarea, select")]
+    .filter((el) => el.offsetParent !== null && !el.disabled && !el.closest("[hidden]"));
+}
+
+function closestInDirection(current, candidates, dx, dy) {
+  const rect = current.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let best = null;
+  let bestScore = Infinity;
+  candidates.forEach((el) => {
+    if (el === current) return;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2 - cx;
+    const ey = r.top + r.height / 2 - cy;
+    if (dx && (Math.sign(ex) !== dx || Math.abs(ex) < 4)) return;
+    if (dy && (Math.sign(ey) !== dy || Math.abs(ey) < 4)) return;
+    const score = Math.abs(dx ? ex : ey) + Math.abs(dx ? ey : ex) * 2.5;
+    if (score < bestScore) { bestScore = score; best = el; }
+  });
+  return best;
 }
 
 function moveFocus(dx, dy) {
@@ -424,25 +444,79 @@ function moveFocus(dx, dy) {
   if (!items.length) return;
   const current = document.activeElement;
   if (!items.includes(current)) { items[0].focus(); return; }
-  const rect = current.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  let best = null;
-  let bestScore = Infinity;
-  items.forEach((el) => {
-    if (el === current) return;
-    const r = el.getBoundingClientRect();
-    const ex = r.left + r.width / 2 - cx;
-    const ey = r.top + r.height / 2 - cy;
-    if (dx && Math.sign(ex) !== dx) return;
-    if (dy && Math.sign(ey) !== dy) return;
-    const score = Math.abs(dx ? ex : ey) + Math.abs(dx ? ey : ex) * 2.5;
-    if (score < bestScore) { bestScore = score; best = el; }
-  });
+
+  const modalOpen = !$("#confirm").hidden || !$("#filter-panel").hidden || !$("#detail").hidden;
+  if (!modalOpen) {
+    // Dentro de uma prateleira horizontal, prioriza irmãos da mesma linha.
+    const row = current.closest(".game-row");
+    if (row && dx !== 0) {
+      const rowItems = items.filter((el) => el.closest(".game-row") === row);
+      const nextInRow = closestInDirection(current, rowItems, dx, 0);
+      if (nextInRow) {
+        nextInRow.focus();
+        nextInRow.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        return;
+      }
+      if (dx < 0) {
+        const activeMenu = $(".menu-item.active") || $(".menu-item");
+        if (activeMenu && items.includes(activeMenu)) {
+          activeMenu.focus();
+          return;
+        }
+      }
+    }
+    // Da barra lateral para o conteúdo principal: foca o destaque ou o item mais próximo.
+    if (current.closest("#sidebar") && dx > 0) {
+      const contentItems = items.filter((el) => el.closest("#content"));
+      const hero = contentItems.find((el) => el.classList.contains("hero-card"));
+      const target = hero || closestInDirection(current, contentItems, dx, 0) || contentItems[0];
+      if (target) {
+        target.focus();
+        target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        return;
+      }
+    }
+  }
+
+  let best = closestInDirection(current, items, dx, dy);
+  // Se não há ninguém à esquerda no conteúdo, volta para o menu ativo da sidebar.
+  if (!best && !modalOpen && dx < 0 && current.closest("#content")) {
+    const activeMenu = $(".menu-item.active") || $(".menu-item");
+    if (activeMenu && items.includes(activeMenu)) best = activeMenu;
+  }
   if (best) {
     best.focus();
-    best.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   }
+}
+
+function scrollList(direction) {
+  const container = !$("#filter-panel").hidden
+    ? $("#filter-panel .filter-card")
+    : !$("#detail").hidden
+      ? $("#detail .detail-card")
+      : null;
+  const step = direction * 360;
+  if (container && container.scrollHeight > container.clientHeight) {
+    container.scrollBy({ top: step, behavior: "smooth" });
+    return;
+  }
+  window.scrollBy({ top: step, behavior: "smooth" });
+  // Se o foco saiu da área visível após rolar, puxa para o item visível mais próximo.
+  setTimeout(() => {
+    const items = focusables().filter((el) => el.closest("#content"));
+    if (!items.length) return;
+    const current = document.activeElement;
+    if (current && current.closest("#content")) {
+      const r = current.getBoundingClientRect();
+      if (r.bottom >= 0 && r.top <= window.innerHeight) return;
+    }
+    const visible = items.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 40 && r.bottom <= window.innerHeight;
+    }) || items[0];
+    if (visible) visible.focus({ preventScroll: true });
+  }, 180);
 }
 
 const SECTIONS = ["inicio", "downloads", "contas", "ajustes"];
@@ -501,12 +575,19 @@ const NAV_ACTIONS = {
   down: () => moveFocus(0, 1),
   confirm: () => {
     const el = document.activeElement;
+    if (el && el.tagName === "SELECT" && el.options && el.options.length) {
+      el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
     if (el && el !== document.body) el.click();
     else ensureInitialFocus();
   },
   back: () => { if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail(); },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
+  "scroll-up": () => scrollList(-1),
+  "scroll-down": () => scrollList(1),
   home: () => returnToLibrary(),
   filters: () => toggleFilterPanel(),
 };
@@ -555,30 +636,35 @@ if (window.__TAURI__ && window.__TAURI__.event) {
   });
 }
 
-let padState = {};
+const webPadRepeater = createPadRepeater();
 setInterval(() => {
   const pad = navigator.getGamepads && [...navigator.getGamepads()].find(Boolean);
   if (Boolean(pad) !== webPadConnected) {
     webPadConnected = Boolean(pad);
+    if (!webPadConnected) webPadRepeater.reset();
     renderPadStatus();
   }
   if (!pad) return;
+  const now = performance.now();
+  const fire = (name) => handleNavAction(name, "web");
   const pressed = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
-  const edge = (name, down) => {
-    if (down && !padState[name]) handleNavAction(name, "web");
-    padState[name] = down;
-  };
-  edge("left", pressed(14) || pad.axes[0] < -0.6);
-  edge("right", pressed(15) || pad.axes[0] > 0.6);
-  edge("up", pressed(12) || pad.axes[1] < -0.6);
-  edge("down", pressed(13) || pad.axes[1] > 0.6);
-  edge("confirm", pressed(0));
-  edge("back", pressed(1));
-  edge("prev-section", pressed(4));
-  edge("next-section", pressed(5));
-  edge("filters", pressed(3));
-  edge("home", pressed(16) || (pressed(8) && pressed(9)));
-}, 90);
+  const triggerDown = (i) => Boolean(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5));
+  const axis = (i) => (typeof pad.axes[i] === "number" ? pad.axes[i] : 0);
+
+  webPadRepeater.update("left", pressed(14) || axis(0) < -PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("right", pressed(15) || axis(0) > PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("up", pressed(12) || axis(1) < -PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("down", pressed(13) || axis(1) > PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("scroll-up", triggerDown(6) || axis(3) < -PAD_DEADZONE, now, fire, true);
+  webPadRepeater.update("scroll-down", triggerDown(7) || axis(3) > PAD_DEADZONE, now, fire, true);
+
+  webPadRepeater.update("confirm", pressed(0), now, fire, false);
+  webPadRepeater.update("back", pressed(1), now, fire, false);
+  webPadRepeater.update("prev-section", pressed(4), now, fire, false);
+  webPadRepeater.update("next-section", pressed(5), now, fire, false);
+  webPadRepeater.update("filters", pressed(3), now, fire, false);
+  webPadRepeater.update("home", pressed(16) || (pressed(8) && pressed(9)), now, fire, false);
+}, 50);
 
 document.querySelectorAll(".menu-item").forEach((item) => {
   item.addEventListener("click", () => showSection(item.dataset.section));

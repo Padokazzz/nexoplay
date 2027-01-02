@@ -427,13 +427,16 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                     }
                     gilrs::EventType::AxisChanged(axis, value, _) => {
                         // Gatilhos analógicos como eixo (LeftZ/RightZ):
-                        // cruzar metade do curso troca de seção.
+                        // cruzar metade do curso rola listas longas e
+                        // soltar interrompe a repetição.
                         match axis {
                             gilrs::Axis::LeftZ => {
                                 let down = value > 0.5;
                                 if down && !trigger_down.0 {
                                     emit(&app, mapper.button_pressed(
                                         PadButton::LeftTrigger, now));
+                                } else if !down && trigger_down.0 {
+                                    mapper.button_released(PadButton::LeftTrigger);
                                 }
                                 trigger_down.0 = down;
                                 continue;
@@ -443,6 +446,8 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                                 if down && !trigger_down.1 {
                                     emit(&app, mapper.button_pressed(
                                         PadButton::RightTrigger, now));
+                                } else if !down && trigger_down.1 {
+                                    mapper.button_released(PadButton::RightTrigger);
                                 }
                                 trigger_down.1 = down;
                                 continue;
@@ -454,10 +459,11 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                             // gilrs: para cima é positivo; o núcleo usa
                             // a convenção da tela (para cima negativo).
                             gilrs::Axis::LeftStickY => Some(PadAxis::LeftStickY),
+                            gilrs::Axis::RightStickY => Some(PadAxis::RightStickY),
                             _ => None,
                         };
                         if let Some(axis) = axis {
-                            let value = if axis == PadAxis::LeftStickY {
+                            let value = if matches!(axis, PadAxis::LeftStickY | PadAxis::RightStickY) {
                                 -value
                             } else {
                                 value

@@ -20,7 +20,14 @@
       <div id="clock" class="clock"></div>
       <div id="library-count">—</div>
       <div id="gamepad-status" hidden>Controle não detectado</div>
-      <div class="hint">Setas / controle para navegar<br>Enter / A para abrir · Esc / B para voltar<br>Y: filtros · Guide ou Select+Start: voltar ao NexoPlay</div>
+      <div class="hint pad-hints">
+        <span><kbd>A</kbd> Confirmar</span>
+        <span><kbd>B</kbd> Voltar</span>
+        <span><kbd>Y</kbd> Filtros</span>
+        <span><kbd>LB/RB</kbd> Abas</span>
+        <span><kbd>LT/RT</kbd> Rolar</span>
+        <span><kbd>Guide</kbd> Casa</span>
+      </div>
     </div>
   </aside>
 
@@ -158,6 +165,7 @@
 
 <div id="toast" hidden></div>
 <script src="bridge.js"></script>
+<script src="pad_repeat.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -22,6 +22,10 @@ pub enum NavAction {
     Home,
     /// Abrir o painel de filtros (botão Y / Triangle).
     Filters,
+    /// Rolar listas longas para cima (LT / analógico direito).
+    ScrollUp,
+    /// Rolar listas longas para baixo (RT / analógico direito).
+    ScrollDown,
 }
 
 impl NavAction {
@@ -37,13 +41,20 @@ impl NavAction {
             NavAction::NextSection => "next-section",
             NavAction::Home => "home",
             NavAction::Filters => "filters",
+            NavAction::ScrollUp => "scroll-up",
+            NavAction::ScrollDown => "scroll-down",
         }
     }
 
-    fn is_direction(self) -> bool {
+    fn is_repeatable(self) -> bool {
         matches!(
             self,
-            NavAction::Left | NavAction::Right | NavAction::Up | NavAction::Down
+            NavAction::Left
+                | NavAction::Right
+                | NavAction::Up
+                | NavAction::Down
+                | NavAction::ScrollUp
+                | NavAction::ScrollDown
         )
     }
 }
@@ -91,23 +102,22 @@ impl PadButton {
             PadButton::South => Some(NavAction::Confirm),
             PadButton::East => Some(NavAction::Back),
             PadButton::North => Some(NavAction::Filters),
-            PadButton::LeftBumper | PadButton::LeftTrigger => {
-                Some(NavAction::PrevSection)
-            }
-            PadButton::RightBumper | PadButton::RightTrigger => {
-                Some(NavAction::NextSection)
-            }
+            PadButton::LeftBumper => Some(NavAction::PrevSection),
+            PadButton::RightBumper => Some(NavAction::NextSection),
+            PadButton::LeftTrigger => Some(NavAction::ScrollUp),
+            PadButton::RightTrigger => Some(NavAction::ScrollDown),
             PadButton::Guide => Some(NavAction::Home),
             PadButton::Select | PadButton::Start => None,
         }
     }
 }
 
-/// Eixos do analógico esquerdo.
+/// Eixos dos analógicos (esquerdo navega, direito rola listas).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PadAxis {
     LeftStickX,
     LeftStickY,
+    RightStickY,
 }
 
 /// Zona morta do analógico: abaixo disso é ruído/drift.
@@ -234,7 +244,7 @@ impl PadMapper {
             return vec![NavAction::Home];
         }
         match button.action() {
-            Some(action) if action.is_direction() => {
+            Some(action) if action.is_repeatable() => {
                 self.press_direction(action, now_ms)
             }
             Some(action) => vec![action],
@@ -252,18 +262,19 @@ impl PadMapper {
             self.home_combo_fired = false;
         }
         if let Some(action) = button.action() {
-            if action.is_direction() {
+            if action.is_repeatable() {
                 self.release_direction(action);
             }
         }
     }
 
-    /// Eixo do analógico esquerdo com zona morta: cruzar o limiar
-    /// aperta a direção, voltar para dentro solta.
+    /// Eixo do analógico com zona morta: cruzar o limiar
+    /// aperta a direção/rolagem, voltar para dentro solta.
     pub fn axis_changed(&mut self, axis: PadAxis, value: f32, now_ms: u64) -> Vec<NavAction> {
         let (key, negative, positive) = match axis {
             PadAxis::LeftStickX => ("x", NavAction::Left, NavAction::Right),
             PadAxis::LeftStickY => ("y", NavAction::Up, NavAction::Down),
+            PadAxis::RightStickY => ("ry", NavAction::ScrollUp, NavAction::ScrollDown),
         };
         let direction = if value <= -DEADZONE {
             Some(negative)
@@ -318,16 +329,39 @@ mod tests {
         assert_eq!(PadButton::East.action(), Some(NavAction::Back));
         assert_eq!(PadButton::LeftBumper.action(), Some(NavAction::PrevSection));
         assert_eq!(PadButton::RightBumper.action(), Some(NavAction::NextSection));
-        // Gatilhos como reserva: alguns controles virtuais
-        // (Moonlight/Sunshine) entregam LB/RB como gatilho.
-        assert_eq!(PadButton::LeftTrigger.action(), Some(NavAction::PrevSection));
-        assert_eq!(PadButton::RightTrigger.action(), Some(NavAction::NextSection));
+        // Gatilhos (LT/RT) rolam listas longas.
+        assert_eq!(PadButton::LeftTrigger.action(), Some(NavAction::ScrollUp));
+        assert_eq!(PadButton::RightTrigger.action(), Some(NavAction::ScrollDown));
         let mut pad = PadMapper::new();
         assert_eq!(
             pad.button_pressed(PadButton::RightTrigger, 0),
-            vec![NavAction::NextSection]
+            vec![NavAction::ScrollDown]
         );
         assert_eq!(NavAction::PrevSection.as_str(), "prev-section");
+        assert_eq!(NavAction::ScrollDown.as_str(), "scroll-down");
+    }
+
+    #[test]
+    fn analogico_direito_e_gatilhos_rolam_e_repetem() {
+        let mut pad = PadMapper::new();
+        assert_eq!(
+            pad.axis_changed(PadAxis::RightStickY, 0.85, 0),
+            vec![NavAction::ScrollDown]
+        );
+        assert_eq!(pad.tick(REPEAT_DELAY_MS), vec![NavAction::ScrollDown]);
+        assert!(pad.axis_changed(PadAxis::RightStickY, 0.0, 500).is_empty());
+        assert!(pad.tick(10_000).is_empty());
+
+        assert_eq!(
+            pad.button_pressed(PadButton::LeftTrigger, 1000),
+            vec![NavAction::ScrollUp]
+        );
+        assert_eq!(
+            pad.tick(1000 + REPEAT_DELAY_MS),
+            vec![NavAction::ScrollUp]
+        );
+        pad.button_released(PadButton::LeftTrigger);
+        assert!(pad.tick(10_000).is_empty());
     }
 
     #[test]

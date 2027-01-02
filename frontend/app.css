@@ -418,3 +418,10 @@ input:focus, textarea:focus, select:focus {
 .hero-card { animation: section-in .25s ease; }
 .game-row { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { .game-row { scroll-behavior: auto; } }
+.pad-hints { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; }
+.pad-hints span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.pad-hints kbd {
+  background: var(--panel-2); border: 1px solid rgba(255,255,255,.16);
+  color: var(--text); border-radius: 6px; padding: 1px 6px;
+  font-family: inherit; font-size: 11px; font-weight: 700;
+}
