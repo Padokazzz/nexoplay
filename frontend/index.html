@@ -10,6 +10,10 @@
 <div id="backdrop"></div>
 <div id="app">
   <aside id="sidebar">
+    <div class="brand">
+      <img src="logo.png" alt="Logo NexoPlay" class="brand-icon">
+      <div class="logo">NEXO<span>PLAY</span></div>
+    </div>
     <nav id="menu">
       <button class="menu-item focusable active" data-section="inicio">Biblioteca</button>
       <button class="menu-item focusable" data-section="downloads">Downloads</button>
@@ -46,6 +50,7 @@
         <p>Carregando sua biblioteca…</p>
       </div>
       <div id="hero" hidden></div>
+      <div id="quick-access" class="quick-access"></div>
       <div id="shelves"></div>
       <div class="toolbar">
         <input id="search" class="focusable" type="search" placeholder="Buscar jogo...">
@@ -133,6 +138,7 @@
       <div class="detail-actions">
         <button id="detail-play" class="primary focusable">Jogar</button>
         <button id="detail-favorite" class="focusable">Favoritar</button>
+        <button id="detail-collections" class="focusable">Coleções</button>
         <button id="detail-uninstall" class="danger focusable" hidden>Apagar jogo</button>
         <button id="detail-close" class="focusable">Voltar</button>
       </div>
@@ -159,6 +165,21 @@
       <button id="filter-apply" class="primary focusable">Aplicar</button>
       <button id="filter-clear" class="focusable">Limpar</button>
       <button id="filter-close" class="focusable">Voltar</button>
+    </div>
+  </div>
+</div>
+
+<div id="collection-panel" hidden>
+  <div class="filter-card">
+    <h2>Coleções</h2>
+    <p class="section-sub" id="collection-game-title"></p>
+    <div id="collection-list" class="filters"></div>
+    <div class="collection-create">
+      <input id="collection-new-name" class="focusable" type="text" placeholder="Nova coleção (ex.: Co-op, Zerados)">
+      <button id="collection-create-btn" class="primary focusable">Criar e adicionar</button>
+    </div>
+    <div class="detail-actions">
+      <button id="collection-close" class="focusable">Voltar</button>
     </div>
   </div>
 </div>

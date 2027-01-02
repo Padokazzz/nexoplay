@@ -425,3 +425,37 @@ input:focus, textarea:focus, select:focus {
   color: var(--text); border-radius: 6px; padding: 1px 6px;
   font-family: inherit; font-size: 11px; font-weight: 700;
 }
+
+/* Identidade NexoPlay (vermelho -> violeta sobre preto) */
+.brand { display: flex; align-items: center; gap: 12px; padding: 2px 4px; }
+.brand-icon { width: 34px; height: 34px; border-radius: 8px; flex: 0 0 34px; }
+.logo span {
+  background: linear-gradient(90deg, var(--accent), var(--violet));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.quick-access {
+  display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 26px;
+}
+.source-status {
+  display: inline-block; font-size: 12px; font-weight: 600;
+  padding: 4px 10px; border-radius: 999px; margin-bottom: 10px;
+  background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+}
+.source-status.detected {
+  background: rgba(124, 58, 237, .18);
+  border-color: rgba(124, 58, 237, .5);
+  color: #e4d8ff;
+}
+#collection-panel {
+  position: fixed; inset: 0; background: rgba(0,0,0,.8); z-index: 28;
+  display: flex; align-items: center; justify-content: center;
+}
+#collection-panel[hidden] { display: none; }
+.collection-create {
+  display: flex; gap: 10px; margin: 18px 0 22px; flex-wrap: wrap;
+}
+.collection-create input {
+  flex: 1; min-width: 220px; background: var(--panel-2);
+  border: 1px solid var(--border); color: var(--text);
+  border-radius: 10px; padding: 11px 14px; font-size: 15px;
+}

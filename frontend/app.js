@@ -8,11 +8,12 @@ const state = {
   games: [],
   summary: null,
   config: null,
-  filters: { source: null, platform: null, installed: false,
-             favorites: false, recent: false },
+  filters: { source: null, platform: null, collection: null,
+             installed: false, favorites: false, recent: false },
   search: "",
   mostPlayed: [],
   favorites: [],
+  collections: {},
   section: "inicio",
   detailGame: null,
   recent: [],
@@ -140,12 +141,12 @@ function renderHome() {
 
 function activeFilterCount() {
   const f = state.filters;
-  return [f.source, f.platform, f.installed, f.favorites, f.recent]
+  return [f.source, f.platform, f.collection, f.installed, f.favorites, f.recent]
     .filter(Boolean).length;
 }
 function clearFilters() {
-  state.filters = { source: null, platform: null, installed: false,
-                    favorites: false, recent: false };
+  state.filters = { source: null, platform: null, collection: null,
+                    installed: false, favorites: false, recent: false };
   state.search = "";
   $("#search").value = "";
   renderLibrary();
@@ -170,6 +171,11 @@ function renderFilters() {
       f.source = f.source === src.source ? null : src.source;
     });
   });
+  Object.keys(state.collections || {}).sort().forEach((name) => {
+    chip(name, f.collection === name, () => {
+      f.collection = f.collection === name ? null : name;
+    });
+  });
   const panel = chip(activeFilterCount()
     ? `Filtros (${activeFilterCount()}) · Y` : "Filtros · Y", false,
     () => openFilterPanel());
@@ -179,12 +185,14 @@ function renderFilters() {
 function visibleGames() {
   const f = state.filters;
   const term = state.search.trim().toLowerCase();
+  const collectionIds = f.collection ? (state.collections[f.collection] || []) : null;
   let visible = state.games.filter((game) => {
     if (f.installed && !game.installed) return false;
     if (f.favorites && !game.favorite) return false;
     if (f.recent && !state.recent.includes(game.id)) return false;
     if (f.source && game.source !== f.source) return false;
     if (f.platform && game.platform !== f.platform) return false;
+    if (collectionIds && !collectionIds.includes(game.id)) return false;
     return !term || game.title.toLowerCase().includes(term);
   });
   if (f.recent) {
@@ -231,7 +239,12 @@ function renderAccounts() {
         </label>
         <button id="steam-save" class="primary focusable">Salvar e sincronizar</button>`;
     }
+    const detected = info && info.detected;
+    const statusLabel = detected
+      ? "Detectada automaticamente"
+      : "Não encontrada neste dispositivo";
     card.innerHTML = `
+      <span class="source-status ${detected ? "detected" : ""}">${statusLabel}</span>
       <h3>${label}</h3>
       <p>${text}</p>
       <p><strong>${info ? info.total : 0}</strong> jogos ·
@@ -279,6 +292,7 @@ async function loadAll() {
   state.recent = data.recent || [];
   state.mostPlayed = data.most_played || [];
   state.favorites = data.favorites || [];
+  state.collections = data.collections || {};
   state.config = config;
   $("#loading").hidden = true;
   renderAll();
@@ -413,9 +427,11 @@ function syncSoon() {
 function focusables() {
   const root = !$("#confirm").hidden
     ? $("#confirm")
-    : !$("#filter-panel").hidden
-      ? $("#filter-panel")
-      : $("#detail").hidden ? document : $("#detail");
+    : !$("#collection-panel").hidden
+      ? $("#collection-panel")
+      : !$("#filter-panel").hidden
+        ? $("#filter-panel")
+        : $("#detail").hidden ? document : $("#detail");
   return [...root.querySelectorAll(".focusable, button, input, textarea, select")]
     .filter((el) => el.offsetParent !== null && !el.disabled && !el.closest("[hidden]"));
 }
@@ -445,7 +461,7 @@ function moveFocus(dx, dy) {
   const current = document.activeElement;
   if (!items.includes(current)) { items[0].focus(); return; }
 
-  const modalOpen = !$("#confirm").hidden || !$("#filter-panel").hidden || !$("#detail").hidden;
+  const modalOpen = !$("#confirm").hidden || !$("#collection-panel").hidden || !$("#filter-panel").hidden || !$("#detail").hidden;
   if (!modalOpen) {
     // Dentro de uma prateleira horizontal, prioriza irmãos da mesma linha.
     const row = current.closest(".game-row");
@@ -491,11 +507,13 @@ function moveFocus(dx, dy) {
 }
 
 function scrollList(direction) {
-  const container = !$("#filter-panel").hidden
-    ? $("#filter-panel .filter-card")
-    : !$("#detail").hidden
-      ? $("#detail .detail-card")
-      : null;
+  const container = !$("#collection-panel").hidden
+    ? $("#collection-panel .filter-card")
+    : !$("#filter-panel").hidden
+      ? $("#filter-panel .filter-card")
+      : !$("#detail").hidden
+        ? $("#detail .detail-card")
+        : null;
   const step = direction * 360;
   if (container && container.scrollHeight > container.clientHeight) {
     container.scrollBy({ top: step, behavior: "smooth" });
@@ -529,7 +547,10 @@ document.addEventListener("keydown", (event) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   const key = event.key.toLowerCase();
   if (key === "escape") {
-    if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail();
+    if (!$("#confirm").hidden) closeConfirm();
+    else if (!$("#collection-panel").hidden) closeCollectionPanel();
+    else if (!$("#filter-panel").hidden) closeFilterPanel();
+    else closeDetail();
     return;
   }
   if (typing) return;
@@ -553,6 +574,8 @@ document.addEventListener("keydown", (event) => {
    o jogo): biblioteca na frente, foco no card do jogo. */
 function returnToLibrary(gameId) {
   if (!$("#confirm").hidden) closeConfirm();
+  if (!$("#collection-panel").hidden) $("#collection-panel").hidden = true;
+  if (!$("#filter-panel").hidden) $("#filter-panel").hidden = true;
   $("#detail").hidden = true;
   state.detailGame = null;
   showSection("inicio");
@@ -583,7 +606,12 @@ const NAV_ACTIONS = {
     if (el && el !== document.body) el.click();
     else ensureInitialFocus();
   },
-  back: () => { if (!$("#confirm").hidden) closeConfirm(); else if (!$("#filter-panel").hidden) closeFilterPanel(); else closeDetail(); },
+  back: () => {
+    if (!$("#confirm").hidden) closeConfirm();
+    else if (!$("#collection-panel").hidden) closeCollectionPanel();
+    else if (!$("#filter-panel").hidden) closeFilterPanel();
+    else closeDetail();
+  },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
   "scroll-up": () => scrollList(-1),
@@ -1000,9 +1028,37 @@ function shelf(title, games, onMore) {
   wrap.append(head, row);
   return wrap;
 }
+function renderQuickAccess() {
+  const wrap = $("#quick-access");
+  if (!wrap) return;
+  const filtering = activeFilterCount() > 0 || Boolean(state.search);
+  wrap.hidden = filtering;
+  wrap.innerHTML = "";
+  if (filtering) return;
+  const btn = (label, onClick) => {
+    const el = document.createElement("button");
+    el.className = "chip focusable";
+    el.textContent = label;
+    el.addEventListener("click", onClick);
+    wrap.appendChild(el);
+  };
+  btn("Biblioteca completa", () => {
+    const gridCard = document.querySelector("#library-grid .game-card");
+    if (gridCard) {
+      gridCard.focus();
+      gridCard.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  });
+  btn("Downloads", () => { showSection("downloads"); ensureInitialFocus(); });
+  btn("Contas", () => { showSection("contas"); ensureInitialFocus(); });
+  btn("Ajustes", () => { showSection("ajustes"); ensureInitialFocus(); });
+  btn("Filtros · Y", () => openFilterPanel());
+}
+
 function renderHeroAndShelves() {
   const filtering = activeFilterCount() > 0 || Boolean(state.search);
   renderHero(heroGame());
+  renderQuickAccess();
   const shelves = $("#shelves");
   shelves.innerHTML = "";
   if (filtering) return;
@@ -1017,8 +1073,97 @@ function renderHeroAndShelves() {
       state.filters.installed = true; renderLibrary(); ensureInitialFocus();
     }),
   ];
+  Object.keys(state.collections || {}).sort().forEach((name) => {
+    const colGames = gamesByIds(state.collections[name] || []);
+    if (colGames.length) {
+      parts.push(shelf(`Coleção · ${name}`, colGames, () => {
+        state.filters.collection = name; renderLibrary(); ensureInitialFocus();
+      }));
+    }
+  });
   parts.forEach((part) => { if (part) shelves.appendChild(part); });
 }
+
+/* Modal de coleções no detalhe do jogo: adicionar/remover ou criar nova. */
+function openCollectionPanel() {
+  if (!state.detailGame) return;
+  $("#collection-game-title").textContent = state.detailGame.title;
+  $("#collection-new-name").value = "";
+  renderCollectionPanel();
+  $("#collection-panel").hidden = false;
+  const first = $("#collection-list .chip") || $("#collection-new-name");
+  if (first) first.focus();
+}
+function closeCollectionPanel() {
+  $("#collection-panel").hidden = true;
+  if (!$("#detail").hidden) $("#detail-collections").focus();
+}
+function renderCollectionPanel() {
+  const list = $("#collection-list");
+  list.innerHTML = "";
+  const game = state.detailGame;
+  if (!game) return;
+  const names = Object.keys(state.collections || {}).sort();
+  if (!names.length) {
+    const empty = document.createElement("span");
+    empty.className = "muted";
+    empty.textContent = "Nenhuma coleção criada ainda.";
+    list.appendChild(empty);
+    return;
+  }
+  names.forEach((name) => {
+    const ids = state.collections[name] || [];
+    const inCollection = ids.includes(game.id);
+    const chip = document.createElement("button");
+    chip.className = "chip focusable" + (inCollection ? " active" : "");
+    chip.textContent = (inCollection ? "✓ " : "+ ") + name;
+    chip.addEventListener("click", async () => {
+      const res = await api("/api/collections/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, id: game.id }),
+      });
+      if (res && res.ok) {
+        await loadAll();
+        state.detailGame = state.games.find((g) => g.id === game.id) || game;
+        renderCollectionPanel();
+        toast(res.added ? `Adicionado a "${name}".` : `Removido de "${name}".`);
+      } else {
+        toast((res && res.message) || "Não foi possível atualizar a coleção.");
+      }
+    });
+    list.appendChild(chip);
+  });
+}
+$("#detail-collections").addEventListener("click", openCollectionPanel);
+$("#collection-close").addEventListener("click", closeCollectionPanel);
+$("#collection-panel").addEventListener("click", (event) => {
+  if (event.target.id === "collection-panel") closeCollectionPanel();
+});
+$("#collection-create-btn").addEventListener("click", async () => {
+  if (!state.detailGame) return;
+  const raw = $("#collection-new-name").value.trim();
+  if (!raw) { toast("Digite um nome para a coleção."); return; }
+  const created = await api("/api/collections/create", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: raw }),
+  });
+  if (!created || !created.ok) {
+    toast((created && created.message) || "Não foi possível criar a coleção.");
+    return;
+  }
+  const toggled = await api("/api/collections/toggle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: created.name, id: state.detailGame.id }),
+  });
+  await loadAll();
+  state.detailGame = state.games.find((g) => g.id === state.detailGame.id) || state.detailGame;
+  $("#collection-new-name").value = "";
+  renderCollectionPanel();
+  if (toggled && toggled.ok) toast(`Adicionado a "${created.name}".`);
+});
 
 /* Painel de filtros (botão Y): fonte/loja, plataforma,
    instalados, favoritos, recentes e ordenação, sem sair
@@ -1090,6 +1235,12 @@ function renderFilterPanel() {
   group("Recentes",
     [[false, "Todos"], [true, "Só recentes"]],
     filterDraft.recent, (v) => { filterDraft.recent = v; });
+  const collectionNames = Object.keys(state.collections || {}).sort();
+  if (collectionNames.length) {
+    group("Coleções",
+      [[null, "Todas"], ...collectionNames.map((name) => [name, name])],
+      filterDraft.collection, (v) => { filterDraft.collection = v; });
+  }
   group("Ordenação",
     [["name", "Nome"], ["recent", "Recentes"], ["installed_first", "Instalados primeiro"]],
     state.config.sort_order || "name",
