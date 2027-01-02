@@ -7,6 +7,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag do release de teste"
+        required: true
+        default: "v0.2.0-teste"
 
 permissions:
   contents: write
@@ -39,11 +44,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "NexoPlay ${{ github.ref_name }}"
+          tagName: ${{ inputs.tag || github.ref_name }}
+          releaseName: "NexoPlay ${{ inputs.tag || github.ref_name }}"
           releaseBody: "Central de jogos estilo console: Steam, Heroic (Epic/GOG), Lutris (Ubisoft), Hydra e ROMs numa biblioteca única navegável por controle."
-          releaseDraft: true
-          prerelease: false
+          releaseDraft: false
+          prerelease: true
           args: ${{ matrix.args }}
 
   python-poc:
@@ -60,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(cat VERSION)"
-          gh release upload "${{ github.ref_name }}" \
+          gh release upload "${{ inputs.tag || github.ref_name }}" \
             "dist/nexoplay-${VERSION}.tar.gz" \
             "dist/nexoplay.pyz" \
             "dist/SHA256SUMS" \
