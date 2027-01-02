@@ -40,6 +40,52 @@ fn get_cover(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value
     serde_json::json!({ "cover": library.cover_data_uri(&id) })
 }
 
+/// Progresso atual (downloads, shaders, abrindo), leitura leve
+/// para a barra de progresso acompanhar sem reescanear tudo.
+#[tauri::command]
+fn get_activity(state: tauri::State<'_, AppState>) -> serde_json::Value {
+    state.library.lock().unwrap().refresh_activity()
+}
+
+/// Alterna favorito pelo id e persiste.
+#[tauri::command]
+fn toggle_favorite(state: tauri::State<'_, AppState>, id: String) -> serde_json::Value {
+    let favorite = state.library.lock().unwrap().toggle_favorite(&id);
+    serde_json::json!({ "id": id, "favorite": favorite })
+}
+
+/// Apaga/desinstala pelo id, só com confirmação explícita da
+/// interface (o núcleo recusa sem ela).
+#[tauri::command]
+fn uninstall_game(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    confirmed: bool,
+) -> serde_json::Value {
+    let mut library = state.library.lock().unwrap();
+    let rom_dirs: Vec<std::path::PathBuf> = library
+        .config
+        .rom_dirs
+        .iter()
+        .map(|dir| library.config.expand(dir))
+        .collect();
+    match library.by_id(&id).cloned() {
+        Some(game) => {
+            let result = launcher::uninstall(&game, &rom_dirs, confirmed);
+            if result.ok {
+                library.refresh();
+            }
+            serde_json::to_value(result).unwrap_or_default()
+        }
+        None => serde_json::json!({
+            "ok": false,
+            "simulated": false,
+            "message": "Jogo não encontrado na biblioteca.",
+            "command": "",
+        }),
+    }
+}
+
 /// Abre um jogo pelo id; o comando é o que a fonte montou no núcleo.
 #[tauri::command]
 fn launch_game(
@@ -47,10 +93,14 @@ fn launch_game(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> serde_json::Value {
-    let library = state.library.lock().unwrap();
-    match library.by_id(&id) {
+    let mut library = state.library.lock().unwrap();
+    match library.by_id(&id).cloned() {
         Some(game) => {
-            let result = launcher::launch(game);
+            let result = launcher::launch(&game);
+            if result.ok {
+                library.mark_pending(&id, "launching");
+                library.record_play(&id);
+            }
             if result.ok {
                 // O jogo precisa conseguir ficar na frente.
                 let _ = window.set_always_on_top(false);
@@ -74,10 +124,13 @@ fn install_game(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> serde_json::Value {
-    let library = state.library.lock().unwrap();
-    match library.by_id(&id) {
+    let mut library = state.library.lock().unwrap();
+    match library.by_id(&id).cloned() {
         Some(game) => {
-            let result = launcher::install(game);
+            let result = launcher::install(&game);
+            if result.ok {
+                library.mark_pending(&id, "downloading");
+            }
             if result.ok {
                 let _ = window.set_always_on_top(false);
             }
@@ -189,10 +242,14 @@ fn pad_button(button: gilrs::Button) -> Option<PadButton> {
         Button::DPadDown => Some(PadButton::DPadDown),
         Button::South => Some(PadButton::South),
         Button::East => Some(PadButton::East),
-        // No gilrs, LeftTrigger/RightTrigger são os bumpers (LB/RB);
-        // os gatilhos analógicos são LeftTrigger2/RightTrigger2.
+        // No gilrs, LeftTrigger/RightTrigger são os bumpers (LB/RB)
+        // e LeftTrigger2/RightTrigger2 os gatilhos analógicos.
+        // Aceitamos os dois: controle virtual do Moonlight pode
+        // entregar LB/RB como gatilho, e era o defeito relatado.
         Button::LeftTrigger => Some(PadButton::LeftBumper),
         Button::RightTrigger => Some(PadButton::RightBumper),
+        Button::LeftTrigger2 => Some(PadButton::LeftTrigger),
+        Button::RightTrigger2 => Some(PadButton::RightTrigger),
         _ => None,
     }
 }
@@ -213,6 +270,7 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
         let start = Instant::now();
         let now_ms = |start: Instant| start.elapsed().as_millis() as u64;
         let mut mapper = PadMapper::new();
+        let mut trigger_down = (false, false);
         let emit = |app: &tauri::AppHandle, actions: Vec<NavAction>| {
             for action in actions {
                 let _ = app.emit("gamepad-nav", action.as_str());
@@ -233,6 +291,29 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                         }
                     }
                     gilrs::EventType::AxisChanged(axis, value, _) => {
+                        // Gatilhos analógicos como eixo (LeftZ/RightZ):
+                        // cruzar metade do curso troca de seção.
+                        match axis {
+                            gilrs::Axis::LeftZ => {
+                                let down = value > 0.5;
+                                if down && !trigger_down.0 {
+                                    emit(&app, mapper.button_pressed(
+                                        PadButton::LeftTrigger, now));
+                                }
+                                trigger_down.0 = down;
+                                continue;
+                            }
+                            gilrs::Axis::RightZ => {
+                                let down = value > 0.5;
+                                if down && !trigger_down.1 {
+                                    emit(&app, mapper.button_pressed(
+                                        PadButton::RightTrigger, now));
+                                }
+                                trigger_down.1 = down;
+                                continue;
+                            }
+                            _ => {}
+                        }
                         let axis = match axis {
                             gilrs::Axis::LeftStickX => Some(PadAxis::LeftStickX),
                             // gilrs: para cima é positivo; o núcleo usa
@@ -280,8 +361,11 @@ pub fn run() {
             get_library,
             refresh_library,
             get_cover,
+            get_activity,
+            toggle_favorite,
             launch_game,
             install_game,
+            uninstall_game,
             get_config,
             update_config
         ])

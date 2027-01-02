@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Campos que a interface pode alterar (lista branca).
-pub const EDITABLE_FIELDS: [&str; 11] = [
+pub const EDITABLE_FIELDS: [&str; 14] = [
     "steam_id",
     "steam_api_key",
     "steam_path",
@@ -25,6 +25,9 @@ pub const EDITABLE_FIELDS: [&str; 11] = [
     "demo_mode",
     "show_steam_tools",
     "moonlight_overlay",
+    "favorites",
+    "sort_order",
+    "play_history",
 ];
 
 pub fn default_emulators() -> BTreeMap<String, String> {
@@ -226,6 +229,13 @@ pub struct Config {
     /// Abrir por cima da Steam ao abrir o Steam Big Picture pelo
     /// Moonlight (integração com o Sunshine local). Padrão desligado.
     pub moonlight_overlay: bool,
+    /// IDs dos jogos favoritos do usuário.
+    pub favorites: Vec<String>,
+    /// Ordenação da biblioteca: name | recent | installed_first.
+    pub sort_order: String,
+    /// Última vez que cada jogo foi aberto pelo NexoPlay
+    /// (id -> epoch), para "continuar jogando" de verdade.
+    pub play_history: BTreeMap<String, i64>,
 }
 
 impl Default for Config {
@@ -242,6 +252,9 @@ impl Default for Config {
             demo_mode: false,
             show_steam_tools: false,
             moonlight_overlay: false,
+            favorites: Vec::new(),
+            sort_order: "name".to_string(),
+            play_history: BTreeMap::new(),
         };
         config.detect_sources(&home_dir());
         config

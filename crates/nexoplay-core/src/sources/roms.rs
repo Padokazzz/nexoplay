@@ -154,6 +154,8 @@ pub fn discover(config: &Config) -> Vec<Game> {
             );
             game.installed = true;
             game.launch_command = command;
+            game.local_path = path.to_string_lossy().to_string();
+            game.size_bytes = std::fs::metadata(&path).ok().map(|m| m.len());
             game.platform = console_label(&console);
             let index = cover_indexes
                 .entry((root.clone(), console.clone()))

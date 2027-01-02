@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div id="backdrop"></div>
 <div id="app">
   <aside id="sidebar">
     <div class="logo">NEXO<span>PLAY</span></div>
@@ -29,12 +30,26 @@
 
     <!-- INÍCIO = BIBLIOTECA: a grade de jogos é a tela principal -->
     <section id="section-inicio" class="section active">
+      <div id="activity-banner" hidden></div>
       <div class="toolbar">
         <input id="search" class="focusable" type="search" placeholder="Buscar jogo...">
         <div id="filters" class="filters"></div>
+        <select id="sort-order" class="focusable" aria-label="Ordenar biblioteca">
+          <option value="name">Nome</option>
+          <option value="recent">Recentes</option>
+          <option value="installed_first">Instalados primeiro</option>
+        </select>
       </div>
       <div id="library-grid" class="game-grid"></div>
       <p id="library-empty" class="empty" hidden>Nenhum jogo com esse filtro.</p>
+    </section>
+
+    <!-- DOWNLOADS -->
+    <section id="section-downloads" class="section">
+      <h1 class="section-title">Downloads</h1>
+      <p class="section-sub">Downloads e preparos em andamento e recentes.</p>
+      <div id="downloads-list" class="downloads-list"></div>
+      <p id="downloads-empty" class="empty" hidden>Nada baixando agora.</p>
     </section>
 
     <!-- CONTAS -->
@@ -84,10 +99,27 @@
       <div id="detail-source" class="detail-source"></div>
       <h2 id="detail-title"></h2>
       <div id="detail-meta" class="detail-meta"></div>
+      <div id="detail-progress" class="progress" hidden>
+        <div id="detail-progress-label" class="progress-label"></div>
+        <div class="progress-track"><div id="detail-progress-bar" class="progress-bar"></div></div>
+      </div>
       <div class="detail-actions">
         <button id="detail-play" class="primary focusable">Jogar</button>
+        <button id="detail-favorite" class="focusable">Favoritar</button>
+        <button id="detail-uninstall" class="danger focusable" hidden>Apagar jogo</button>
         <button id="detail-close" class="focusable">Voltar</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<div id="confirm" hidden>
+  <div class="confirm-card">
+    <h2 id="confirm-title">Apagar jogo?</h2>
+    <p id="confirm-text"></p>
+    <div class="detail-actions">
+      <button id="confirm-yes" class="danger focusable">Apagar</button>
+      <button id="confirm-no" class="primary focusable">Cancelar</button>
     </div>
   </div>
 </div>

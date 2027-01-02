@@ -57,6 +57,10 @@ pub enum PadButton {
     LeftBumper,
     /// RB / R1.
     RightBumper,
+    /// LT / L2 (gatilho analógico; reserva do LB).
+    LeftTrigger,
+    /// RT / R2 (gatilho analógico; reserva do RB).
+    RightTrigger,
 }
 
 impl PadButton {
@@ -68,8 +72,8 @@ impl PadButton {
             PadButton::DPadDown => NavAction::Down,
             PadButton::South => NavAction::Confirm,
             PadButton::East => NavAction::Back,
-            PadButton::LeftBumper => NavAction::PrevSection,
-            PadButton::RightBumper => NavAction::NextSection,
+            PadButton::LeftBumper | PadButton::LeftTrigger => NavAction::PrevSection,
+            PadButton::RightBumper | PadButton::RightTrigger => NavAction::NextSection,
         }
     }
 }
@@ -191,6 +195,15 @@ mod tests {
         assert_eq!(PadButton::East.action(), NavAction::Back);
         assert_eq!(PadButton::LeftBumper.action(), NavAction::PrevSection);
         assert_eq!(PadButton::RightBumper.action(), NavAction::NextSection);
+        // Gatilhos como reserva: alguns controles virtuais
+        // (Moonlight/Sunshine) entregam LB/RB como gatilho.
+        assert_eq!(PadButton::LeftTrigger.action(), NavAction::PrevSection);
+        assert_eq!(PadButton::RightTrigger.action(), NavAction::NextSection);
+        let mut pad = PadMapper::new();
+        assert_eq!(
+            pad.button_pressed(PadButton::RightTrigger, 0),
+            vec![NavAction::NextSection]
+        );
         assert_eq!(NavAction::PrevSection.as_str(), "prev-section");
     }
 

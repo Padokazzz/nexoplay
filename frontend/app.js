@@ -11,6 +11,8 @@ const state = {
   search: "",
   section: "inicio",
   detailGame: null,
+  recent: [],
+  lastFocusedId: null,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -80,23 +82,48 @@ function coverElement(game) {
 
 /* Card mínimo: capa grande, título e, discreto, a plataforma.
    Fonte, instalação e o resto ficam no detalhe. */
+function progressElement(activity, className) {
+  const wrap = document.createElement("div");
+  wrap.className = className || "progress";
+  if (!activity || !["downloading", "preparing_shaders", "launching"].includes(activity.state)) {
+    wrap.hidden = true;
+    return wrap;
+  }
+  const track = document.createElement("div");
+  track.className = "progress-track";
+  const bar = document.createElement("div");
+  bar.className = "progress-bar" + (activity.percent == null ? " indeterminate" : "");
+  if (activity.percent != null) bar.style.width = `${activity.percent}%`;
+  track.appendChild(bar);
+  wrap.appendChild(track);
+  return wrap;
+}
+
 function gameCard(game) {
   const button = document.createElement("button");
+  button.dataset.gameId = game.id;
   button.className = "game-card focusable" + (game.installed ? "" : " not-installed");
   button.appendChild(coverElement(game));
   const body = document.createElement("div");
   body.className = "card-body";
   const title = document.createElement("div");
   title.className = "card-title";
-  title.textContent = game.title;
+  title.textContent = (game.favorite ? "★ " : "") + game.title;
   body.appendChild(title);
-  const platform = game.downloading ? "Baixando…" : (game.platform || game.source_label);
+  const activity = game.activity;
+  const active = activity && ["downloading", "preparing_shaders", "launching"].includes(activity.state);
+  const platform = active
+    ? activity.label
+    : activity && activity.state === "error"
+      ? activity.label
+      : (game.platform || game.source_label);
   if (platform) {
     const meta = document.createElement("div");
     meta.className = "card-meta";
     meta.textContent = platform;
     body.appendChild(meta);
   }
+  body.appendChild(progressElement(game.activity, "progress card-progress"));
   button.appendChild(body);
   button.addEventListener("click", () => openDetail(game));
   return button;
@@ -112,6 +139,8 @@ function renderFilters() {
   filters.innerHTML = "";
   const options = [
     ["all", "Todos"],
+    ["favorites", "Favoritos"],
+    ["recent", "Recentes"],
     ["installed", "Instalados"],
     ...state.summary.sources.map((s) => [s.source, s.label.split(" ·")[0]]),
   ];
@@ -119,9 +148,12 @@ function renderFilters() {
     const chip = document.createElement("button");
     chip.className = "chip focusable" + (state.filter === value ? " active" : "");
     chip.textContent = label;
+    chip.dataset.filter = value;
     chip.addEventListener("click", () => {
       state.filter = value;
       renderLibrary();
+      const fresh = document.querySelector(`.chip[data-filter="${value}"]`);
+      if (fresh) fresh.focus();
     });
     filters.appendChild(chip);
   });
@@ -132,11 +164,17 @@ function renderLibrary() {
   const grid = $("#library-grid");
   grid.innerHTML = "";
   const term = state.search.trim().toLowerCase();
-  const visible = state.games.filter((game) => {
+  let visible = state.games.filter((game) => {
     if (state.filter === "installed" && !game.installed) return false;
-    if (!["all", "installed"].includes(state.filter) && game.source !== state.filter) return false;
+    if (state.filter === "favorites" && !game.favorite) return false;
+    if (state.filter === "recent" && !state.recent.includes(game.id)) return false;
+    if (!["all", "installed", "favorites", "recent"].includes(state.filter)
+        && game.source !== state.filter) return false;
     return !term || game.title.toLowerCase().includes(term);
   });
+  if (state.filter === "recent") {
+    visible.sort((a, b) => state.recent.indexOf(a.id) - state.recent.indexOf(b.id));
+  }
   visible.forEach((g) => grid.appendChild(gameCard(g)));
   $("#library-empty").hidden = visible.length > 0;
 }
@@ -193,6 +231,7 @@ function renderSettings() {
   $("#demo-mode").checked = Boolean(state.config.demo_mode);
   $("#show-steam-tools").checked = Boolean(state.config.show_steam_tools);
   $("#moonlight-overlay").checked = Boolean(state.config.moonlight_overlay);
+  $("#sort-order").value = state.config.sort_order || "name";
 }
 
 function renderAll() {
@@ -209,8 +248,11 @@ async function loadAll() {
   const [data, config] = await Promise.all([api("/api/games"), api("/api/config")]);
   state.games = data.games;
   state.summary = data.summary;
+  state.recent = data.recent || [];
   state.config = config;
   renderAll();
+  renderActivityBanner();
+  maybePollActivity();
 }
 
 async function saveConfig(values) {
@@ -236,6 +278,7 @@ function showSection(name) {
 
 function openDetail(game) {
   state.detailGame = game;
+  state.lastFocusedId = game.id;
   const detailCover = $("#detail-cover");
   detailCover.innerHTML = "";
   detailCover.appendChild(coverElement(game));
@@ -243,10 +286,14 @@ function openDetail(game) {
   $("#detail-title").textContent = game.title;
   const hours = game.playtime_minutes
     ? ` · ${Math.round(game.playtime_minutes / 60)} h jogadas` : "";
-  const estado = game.downloading
-    ? "Baixando"
-    : game.installed ? "Instalado" : "Não instalado";
-  $("#detail-meta").textContent = `${game.platform || ""} · ${estado}${hours}`;
+  const activity = game.activity || {};
+  const estado = activity.label
+    || (game.installed ? "Instalado" : "Não instalado");
+  const size = game.size_label ? ` · ${game.size_label}` : "";
+  $("#detail-meta").textContent = `${game.platform || ""} · ${estado}${size}${hours}`;
+  renderDetailProgress(game);
+  $("#detail-favorite").textContent = game.favorite ? "★ Favorito" : "Favoritar";
+  $("#detail-uninstall").hidden = !game.can_uninstall;
   const play = $("#detail-play");
   play.textContent = game.primary_label || (game.installed ? "Jogar" : "Abrir no lançador");
   play.disabled = game.primary_enabled === false;
@@ -254,9 +301,29 @@ function openDetail(game) {
   (play.disabled ? $("#detail-close") : play).focus();
 }
 
+function renderDetailProgress(game) {
+  const activity = game.activity || {};
+  const active = ["downloading", "preparing_shaders", "launching"].includes(activity.state);
+  const wrap = $("#detail-progress");
+  wrap.hidden = !active && activity.state !== "error";
+  $("#detail-progress-label").textContent = activity.label || "";
+  const bar = $("#detail-progress-bar");
+  bar.className = "progress-bar" + (activity.percent == null ? " indeterminate" : "");
+  bar.style.width = activity.percent == null ? "" : `${activity.percent}%`;
+}
+
 function closeDetail() {
   $("#detail").hidden = true;
   state.detailGame = null;
+  // Memória de foco: volta para o card de onde saiu.
+  if (state.lastFocusedId) {
+    const card = document.querySelector(
+      `.game-card[data-game-id="${CSS.escape(state.lastFocusedId)}"]`);
+    if (card) {
+      card.focus();
+      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
 }
 
 async function playDetail() {
@@ -264,19 +331,26 @@ async function playDetail() {
   const action = state.detailGame.primary_action || "play";
   if (action === "downloading" || action === "none") return;
   const path = action === "install" ? "/api/install" : "/api/launch";
+  // Retorno visual imediato, antes mesmo da resposta.
+  const game = state.detailGame;
+  game.activity = action === "install"
+    ? { state: "downloading", label: "Baixando…", percent: null, message: "" }
+    : { state: "launching", label: `Abrindo ${game.title}…`, percent: null, message: "" };
+  renderDetailProgress(game);
+  renderActivityBanner();
   const result = await api(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: state.detailGame.id }),
   });
   toast(result.message);
-  if (result.ok && action === "install") {
-    // Download acontece na loja: sincroniza em seguida e de novo
-    // depois, sem travar a navegação, para refletir o novo estado.
+  if (result.ok) {
     closeDetail();
-    syncSoon();
-  } else if (result.ok) {
-    closeDetail();
+    startActivityPolling();
+  } else {
+    game.activity = { state: "error", label: result.message, percent: null, message: result.message };
+    renderDetailProgress(game);
+    renderActivityBanner();
   }
 }
 
@@ -302,7 +376,9 @@ function syncSoon() {
 /* Navegação espacial simples: setas movem o foco pelo elemento
    visível mais próximo na direção pedida. */
 function focusables() {
-  const root = $("#detail").hidden ? document : $("#detail");
+  const root = !$("#confirm").hidden
+    ? $("#confirm")
+    : $("#detail").hidden ? document : $("#detail");
   return [...root.querySelectorAll(".focusable, button, input, textarea")]
     .filter((el) => el.offsetParent !== null && !el.disabled);
 }
@@ -333,7 +409,7 @@ function moveFocus(dx, dy) {
   }
 }
 
-const SECTIONS = ["inicio", "contas", "ajustes"];
+const SECTIONS = ["inicio", "downloads", "contas", "ajustes"];
 function cycleSection(step) {
   const index = SECTIONS.indexOf(state.section);
   showSection(SECTIONS[(index + step + SECTIONS.length) % SECTIONS.length]);
@@ -342,7 +418,10 @@ function cycleSection(step) {
 document.addEventListener("keydown", (event) => {
   const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   const key = event.key.toLowerCase();
-  if (key === "escape") { closeDetail(); return; }
+  if (key === "escape") {
+    if (!$("#confirm").hidden) closeConfirm(); else closeDetail();
+    return;
+  }
   if (typing) return;
   const moves = {
     arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0],
@@ -368,7 +447,7 @@ const NAV_ACTIONS = {
     if (el && el !== document.body) el.click();
     else ensureInitialFocus();
   },
-  back: closeDetail,
+  back: () => { if (!$("#confirm").hidden) closeConfirm(); else closeDetail(); },
   "prev-section": () => cycleSection(-1),
   "next-section": () => cycleSection(1),
 };
@@ -461,4 +540,203 @@ function ensureInitialFocus() {
   }
 }
 
+document.addEventListener("focusin", (event) => {
+  const card = event.target.closest && event.target.closest(".game-card[data-game-id]");
+  const backdrop = $("#backdrop");
+  if (!card || !backdrop) return;
+  const game = state.games.find((g) => g.id === card.dataset.gameId);
+  if (game && game.cover) {
+    backdrop.style.backgroundImage = `url("${game.cover}")`;
+    backdrop.classList.add("visible");
+  } else {
+    backdrop.classList.remove("visible");
+  }
+});
+
 loadAll().then(ensureInitialFocus);
+
+/* Atividade e downloads: indicador discreto na home, aba
+   Downloads e acompanhamento periódico leve enquanto houver
+   algo acontecendo. Para sozinho quando nada estiver ativo. */
+const ACTIVE_STATES = ["downloading", "preparing_shaders", "launching"];
+const isActive = (game) => game.activity && ACTIVE_STATES.includes(game.activity.state);
+
+function renderActivityBanner() {
+  const banner = $("#activity-banner");
+  const active = state.games.filter(isActive);
+  const errors = state.games.filter((g) => g.activity && g.activity.state === "error");
+  const shown = [...active, ...errors];
+  banner.hidden = shown.length === 0;
+  banner.innerHTML = "";
+  shown.slice(0, 3).forEach((game) => {
+    const row = document.createElement("div");
+    row.className = "activity-row";
+    const name = document.createElement("span");
+    name.className = "activity-name";
+    name.textContent = game.title;
+    const label = document.createElement("span");
+    label.className = "activity-label";
+    label.textContent = game.activity.label;
+    row.append(name, label);
+    if (isActive(game)) row.appendChild(progressElement(game.activity, "progress"));
+    banner.appendChild(row);
+  });
+  renderDownloads();
+}
+
+function renderDownloads() {
+  const list = $("#downloads-list");
+  if (!list) return;
+  const relevant = state.games.filter((g) =>
+    isActive(g) || (g.activity && g.activity.state === "error")
+    || state.recent.includes(g.id));
+  const ordered = [...relevant].sort((a, b) =>
+    (isActive(b) - isActive(a)) || a.title.localeCompare(b.title));
+  list.innerHTML = "";
+  ordered.forEach((game) => {
+    const row = document.createElement("div");
+    row.className = "download-row";
+    row.appendChild(coverElement(game));
+    const body = document.createElement("div");
+    body.className = "download-body";
+    const title = document.createElement("div");
+    title.className = "card-title";
+    title.textContent = game.title;
+    const meta = document.createElement("div");
+    meta.className = "card-meta";
+    const label = (game.activity && game.activity.label)
+      || (game.installed ? "Instalado" : "Não instalado");
+    meta.textContent = [label, game.size_label].filter(Boolean).join(" · ");
+    body.append(title, meta, progressElement(game.activity, "progress"));
+    row.appendChild(body);
+    list.appendChild(row);
+  });
+  $("#downloads-empty").hidden = ordered.length > 0;
+}
+
+let activityTimer = null;
+let wasActive = false;
+function maybePollActivity() {
+  if (state.games.some(isActive)) startActivityPolling();
+}
+function startActivityPolling() {
+  if (activityTimer) return;
+  const tick = async () => {
+    try {
+      const data = await api("/api/activity");
+      const byId = new Map((data.activities || []).map((a) => [a.id, a]));
+      state.games.forEach((game) => {
+        const fresh = byId.get(game.id);
+        if (!fresh) return;
+        game.activity = fresh.activity;
+        game.installed = fresh.installed;
+        game.downloading = fresh.downloading;
+        game.primary_action = fresh.primary_action;
+        game.primary_label = fresh.primary_label;
+        game.primary_enabled = fresh.primary_enabled;
+        game.can_uninstall = fresh.can_uninstall;
+        if (fresh.size_label) game.size_label = fresh.size_label;
+      });
+      updateCardsInPlace();
+      renderActivityBanner();
+      if (state.detailGame) {
+        const fresh = state.games.find((g) => g.id === state.detailGame.id);
+        if (fresh) renderDetailProgress(fresh);
+      }
+      if (data.active) {
+        wasActive = true;
+        activityTimer = setTimeout(tick, 2000);
+      } else {
+        activityTimer = null;
+        if (wasActive) {
+          wasActive = false;
+          const focusedId = state.lastFocusedId;
+          await loadAll();
+          if (focusedId) {
+            const card = document.querySelector(
+              `.game-card[data-game-id="${CSS.escape(focusedId)}"]`);
+            if (card && $("#detail").hidden) card.focus();
+          }
+        }
+      }
+    } catch {
+      activityTimer = setTimeout(tick, 4000);
+    }
+  };
+  activityTimer = setTimeout(tick, 1200);
+}
+
+/* Atualiza progresso dos cards sem reconstruir a grade:
+   foco e rolagem ficam onde estavam, mesmo com 458 ROMs. */
+function updateCardsInPlace() {
+  document.querySelectorAll(".game-card[data-game-id]").forEach((card) => {
+    const game = state.games.find((g) => g.id === card.dataset.gameId);
+    if (!game) return;
+    card.classList.toggle("not-installed", !game.installed);
+    const meta = card.querySelector(".card-meta");
+    if (meta && isActive(game)) meta.textContent = game.activity.label;
+    const old = card.querySelector(".card-progress");
+    if (old) old.replaceWith(progressElement(game.activity, "progress card-progress"));
+  });
+}
+
+/* Favoritar e apagar, sempre com confirmação clara para apagar. */
+$("#detail-favorite").addEventListener("click", async () => {
+  if (!state.detailGame) return;
+  const result = await api("/api/favorite", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: state.detailGame.id }),
+  });
+  state.detailGame.favorite = Boolean(result.favorite);
+  $("#detail-favorite").textContent = result.favorite ? "★ Favorito" : "Favoritar";
+  toast(result.favorite ? "Adicionado aos favoritos." : "Removido dos favoritos.");
+});
+
+let confirmAction = null;
+function askConfirm(title, text, action) {
+  $("#confirm-title").textContent = title;
+  $("#confirm-text").textContent = text;
+  confirmAction = action;
+  $("#confirm").hidden = false;
+  $("#confirm-no").focus(); // seguro por padrão: foco no Cancelar
+}
+function closeConfirm() {
+  $("#confirm").hidden = true;
+  confirmAction = null;
+  const back = $("#detail-uninstall");
+  if (back && !$("#detail").hidden) back.focus();
+}
+$("#confirm-no").addEventListener("click", closeConfirm);
+$("#confirm-yes").addEventListener("click", async () => {
+  const action = confirmAction;
+  closeConfirm();
+  if (action) await action();
+});
+
+$("#detail-uninstall").addEventListener("click", () => {
+  const game = state.detailGame;
+  if (!game) return;
+  const size = game.size_label ? ` Libera ${game.size_label}.` : "";
+  const text = game.source === "roms"
+    ? `Apagar o arquivo de "${game.title}" do disco?${size} Não dá para desfazer.`
+    : `Desinstalar "${game.title}"?${size} Você pode baixar de novo depois.`;
+  askConfirm("Apagar jogo?", text, async () => {
+    const result = await api("/api/uninstall", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: game.id, confirmed: true }),
+    });
+    toast(result.message);
+    if (result.ok) {
+      closeDetail();
+      await loadAll();
+      startActivityPolling();
+    }
+  });
+});
+
+$("#sort-order").addEventListener("change", async (event) => {
+  await saveConfig({ sort_order: event.target.value });
+  $("#sort-order").focus();
+});

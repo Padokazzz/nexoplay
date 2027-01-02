@@ -21,6 +21,18 @@ const ROUTES = {
     command: "launch_game",
     args: (body) => ({ id: (body && body.id) || "" }),
   },
+  "GET /api/activity": { command: "get_activity" },
+  "POST /api/favorite": {
+    command: "toggle_favorite",
+    args: (body) => ({ id: (body && body.id) || "" }),
+  },
+  "POST /api/uninstall": {
+    command: "uninstall_game",
+    args: (body) => ({
+      id: (body && body.id) || "",
+      confirmed: Boolean(body && body.confirmed),
+    }),
+  },
   "POST /api/install": {
     command: "install_game",
     args: (body) => ({ id: (body && body.id) || "" }),

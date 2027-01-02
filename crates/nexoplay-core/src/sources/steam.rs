@@ -10,7 +10,7 @@
 //! (`steam -applaunch`), que cuida de Proton, overlay e controle.
 
 use crate::config::Config;
-use crate::models::{sort_by_title, Game};
+use crate::models::{sort_by_title, Activity, Game};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -121,8 +121,151 @@ fn steam_game(appid: &str, title: &str, installed: bool) -> Game {
     // nela, que cuida de fila, Proton e runtimes.
     game.install_command =
         super::heroic::open_url_command(&format!("steam://install/{appid}"));
+    game.uninstall_command =
+        super::heroic::open_url_command(&format!("steam://uninstall/{appid}"));
     game.platform = "Steam".to_string();
     game
+}
+
+/// Percentual de download do manifesto: bytes baixados sobre o
+/// total; com o download completo, usa a etapa de gravação
+/// (staging). Sem números utilizáveis, `None` (não inventa).
+pub fn download_percent(data: &BTreeMap<String, String>) -> Option<u8> {
+    let number = |key: &str| data.get(key).and_then(|v| v.parse::<u64>().ok());
+    let percent = |done: u64, total: u64| -> Option<u8> {
+        if total == 0 {
+            return None;
+        }
+        Some(((done.min(total) * 100) / total) as u8)
+    };
+    if let (Some(done), Some(total)) = (number("bytesdownloaded"), number("bytestodownload")) {
+        if done < total {
+            return percent(done, total);
+        }
+    }
+    if let (Some(done), Some(total)) = (number("bytesstaged"), number("bytestostage")) {
+        if let Some(p) = percent(done, total) {
+            return Some(p);
+        }
+    }
+    match (number("bytesdownloaded"), number("bytestodownload")) {
+        (Some(done), Some(total)) => percent(done, total),
+        _ => None,
+    }
+}
+
+/// O appid aparece como número inteiro na linha (não como pedaço
+/// de outro número maior, ex.: manifestos e timestamps)?
+fn line_mentions_appid(line: &str, appid: &str) -> bool {
+    line.match_indices(appid).any(|(start, _)| {
+        let before_ok = start == 0
+            || !line.as_bytes()[start - 1].is_ascii_digit();
+        let end = start + appid.len();
+        let after_ok = end >= line.len() || !line.as_bytes()[end].is_ascii_digit();
+        before_ok && after_ok
+    })
+}
+
+/// Preparo de shaders a partir do `shader_log.txt`: a última linha
+/// relevante do appid manda. "Still replaying <appid> (49%, ...)"
+/// é progresso; conclusão posterior encerra o estado (`None`).
+pub fn parse_shader_log(text: &str, appid: &str) -> Option<Activity> {
+    let mut activity = None;
+    for line in text.lines() {
+        if !line_mentions_appid(line, appid) {
+            continue;
+        }
+        let lower = line.to_lowercase();
+        if lower.contains("still replaying") {
+            let percent = line
+                .split('(')
+                .nth(1)
+                .and_then(|rest| rest.split('%').next())
+                .and_then(|n| n.trim().parse::<u8>().ok())
+                .map(|p| p.min(100));
+            activity = Some(Activity::new("preparing_shaders", percent));
+        } else if lower.contains("starting processing job")
+            || lower.contains("starting replay")
+        {
+            activity = Some(Activity::new("preparing_shaders", None));
+        } else if lower.contains("finished")
+            || lower.contains("replay complete")
+            || lower.contains("done replaying")
+            || lower.contains("processing complete")
+        {
+            activity = None;
+        }
+    }
+    activity
+}
+
+/// Erro claro a partir do `content_log.txt`: falta de espaço vira
+/// aviso compreensível; outros erros não são chutados.
+pub fn parse_content_log(text: &str, appid: &str) -> Option<Activity> {
+    let mut activity = None;
+    for line in text.lines() {
+        if !line_mentions_appid(line, appid) {
+            continue;
+        }
+        let lower = line.to_lowercase();
+        if lower.contains("not enough disk quota")
+            || lower.contains("not enough disk space")
+            || lower.contains("disk quota")
+        {
+            activity = Some(Activity::error(
+                "Sem espaço no disco para baixar. Libere espaço e tente de novo.",
+            ));
+        } else if lower.contains("state changed") && lower.contains("fully installed") {
+            activity = None;
+        }
+    }
+    activity
+}
+
+/// Lê só o fim de um log (eles crescem muito) e só se ele foi
+/// mexido há pouco: atividade velha não pode assombrar a tela.
+fn recent_log_tail(path: &Path, max_age_secs: u64) -> Option<String> {
+    let metadata = std::fs::metadata(path).ok()?;
+    let modified = metadata.modified().ok()?;
+    if modified.elapsed().map(|d| d.as_secs()).unwrap_or(u64::MAX) > max_age_secs {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let tail_start = text.len().saturating_sub(256 * 1024);
+    Some(text[tail_start..].to_string())
+}
+
+/// Atividades vindas dos logs da Steam, por appid.
+fn log_activities(steam_root: &Path) -> BTreeMap<String, Activity> {
+    let logs = steam_root.join("logs");
+    let shader = recent_log_tail(&logs.join("shader_log.txt"), 15 * 60);
+    let content = recent_log_tail(&logs.join("content_log.txt"), 60 * 60);
+    let mut activities = BTreeMap::new();
+    // Os appids são descobertos das próprias linhas relevantes.
+    let mut appids: Vec<String> = Vec::new();
+    for text in [&shader, &content].into_iter().flatten() {
+        for line in text.lines() {
+            for token in line.split(|c: char| !c.is_ascii_digit()) {
+                if token.len() >= 3 && token.len() <= 10 && !appids.contains(&token.to_string()) {
+                    appids.push(token.to_string());
+                }
+            }
+        }
+    }
+    for appid in appids {
+        if let Some(activity) = shader
+            .as_deref()
+            .and_then(|text| parse_shader_log(text, &appid))
+        {
+            activities.insert(appid, activity);
+        } else if let Some(activity) = content
+            .as_deref()
+            .and_then(|text| parse_content_log(text, &appid))
+        {
+            activities.insert(appid, activity);
+        }
+    }
+    activities
 }
 
 /// Jogos instalados, por appid, lidos dos manifestos locais.
@@ -165,8 +308,23 @@ pub fn installed_games(steam_root: &Path) -> BTreeMap<String, Game> {
             // download/atualização em andamento abaixo.
             let downloading = flags & (256 | 1024 | 262144 | 524288 | 1048576 | 2097152 | 4194304) != 0;
             let mut game = steam_game(appid, name, flags & 4 != 0 && !downloading);
-            game.downloading = downloading;
+            game.size_bytes = data.get("sizeondisk").and_then(|v| v.parse().ok());
+            if downloading {
+                game.set_activity(Activity::new(
+                    "downloading",
+                    download_percent(&data),
+                ));
+            }
             games.insert(appid.clone(), game);
+        }
+    }
+    // Logs recentes: preparo de shaders e erros claros por cima
+    // do estado do manifesto (baixando continua mandando).
+    for (appid, activity) in log_activities(steam_root) {
+        if let Some(game) = games.get_mut(&appid) {
+            if game.activity.state != "downloading" {
+                game.set_activity(activity);
+            }
         }
     }
     games
@@ -228,6 +386,8 @@ pub fn merge(owned: BTreeMap<String, Game>, installed: BTreeMap<String, Game>) -
             Some(existing) => {
                 existing.installed = game.installed;
                 existing.downloading = game.downloading;
+                existing.activity = game.activity;
+                existing.size_bytes = game.size_bytes;
             }
             None => {
                 merged.insert(appid, game);
@@ -330,6 +490,52 @@ mod tests {
         let game = steam_game("440", "Team Fortress 2", false);
         assert!(game.install_command.join(" ").contains("steam://install/440"));
         assert_eq!(game.primary_action().0, "install");
+    }
+
+    #[test]
+    fn percentual_do_manifesto_download_e_staging() {
+        let data = parse_keyvalues(
+            "\"appid\" \"637650\"\n\"BytesToDownload\" \"1000\"\n\"BytesDownloaded\" \"250\"",
+        );
+        assert_eq!(download_percent(&data), Some(25));
+        let data = parse_keyvalues(
+            "\"BytesToDownload\" \"1000\"\n\"BytesDownloaded\" \"1000\"\n\
+             \"BytesToStage\" \"2000\"\n\"BytesStaged\" \"1500\"",
+        );
+        assert_eq!(download_percent(&data), Some(75));
+        assert_eq!(download_percent(&parse_keyvalues("")), None);
+    }
+
+    #[test]
+    fn shader_log_progresso_e_conclusao() {
+        let log = "[2027-01-01 23:11:34] Starting processing job for app 637650!\n\
+                   [2027-01-01 23:12:03] Still replaying 637650 (34%, 2942/136292).\n\
+                   [2027-01-01 23:13:04] Still replaying 637650 (49%, 51796/107361).\n";
+        let activity = parse_shader_log(log, "637650").expect("preparando");
+        assert_eq!(activity.state, "preparing_shaders");
+        assert_eq!(activity.percent, Some(49));
+        assert_eq!(activity.label, "Preparando shaders… 49%");
+        // Outro appid não vaza, nem pedaço de número maior.
+        assert!(parse_shader_log(log, "440").is_none());
+        let done = format!("{log}[2027-01-01 23:20:00] Finished replay for 637650.\n");
+        assert!(parse_shader_log(&done, "637650").is_none(), "concluiu");
+    }
+
+    #[test]
+    fn content_log_erro_de_espaco_compreensivel() {
+        let log = "[2027-01-01 22:06:13] AppID 637650 state changed : Fully Installed,Update Paused,\n\
+                   [2027-01-01 22:06:13] [AppID 637650] Update canceled: Failed to preallocate (Not enough disk quota) \"665.74 MB\"\n";
+        let activity = parse_content_log(log, "637650").expect("erro");
+        assert_eq!(activity.state, "error");
+        assert!(activity.message.contains("Sem espaço no disco"), "{}", activity.message);
+        assert!(parse_content_log(log, "440").is_none());
+    }
+
+    #[test]
+    fn desinstalar_e_pelo_protocolo_da_steam() {
+        let game = steam_game("637650", "FINAL FANTASY XV", true);
+        assert!(game.uninstall_command.join(" ").contains("steam://uninstall/637650"));
+        assert!(game.can_uninstall());
     }
 
     #[test]

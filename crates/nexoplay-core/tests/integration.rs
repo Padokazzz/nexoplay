@@ -103,7 +103,7 @@ fn biblioteca_unifica_as_cinco_fontes() {
     assert!(!heroic.installed, "navegar sem instalar");
     assert!(heroic.launch_command.join(" ").contains("heroic://launch"));
     assert!(heroic.launch_command.join(" ").contains("runner=legendary"));
-    assert_eq!(heroic.primary_action(), ("install", "Baixar e instalar", true));
+    assert_eq!(heroic.primary_action(), ("install", "Baixar e instalar".to_string(), true));
     assert!(!heroic.install_command.is_empty());
 
     // Steam instala pelo protocolo dela; instalado joga direto.
@@ -199,4 +199,67 @@ fn config_roundtrip_com_permissao_e_mascara() {
     let loaded = Config::load_from(&path);
     assert_eq!(loaded.steam_id, "7656119");
     assert_eq!(loaded.public_json()["steam_api_key"], "********");
+}
+
+#[test]
+fn progresso_download_shaders_favoritos_e_recentes() {
+    let root = fixture_home("progresso");
+    // Jogo Steam baixando, com percentual no manifesto.
+    let steamapps = root.join("steam/steamapps");
+    std::fs::write(
+        steamapps.join("appmanifest_637650.acf"),
+        "\"AppState\"\n{\n\t\"appid\"\t\t\"637650\"\n\t\"name\"\t\t\"FINAL FANTASY XV\"\n\
+         \t\"StateFlags\"\t\t\"1026\"\n\t\"SizeOnDisk\"\t\t\"85899345920\"\n\
+         \t\"BytesToDownload\"\t\t\"1000\"\n\t\"BytesDownloaded\"\t\t\"490\"\n}",
+    )
+    .unwrap();
+    // TF2 preparando shaders, progresso no log recente.
+    let logs = root.join("steam/logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(
+        logs.join("shader_log.txt"),
+        "[2027-01-01 23:13:04] Still replaying 440 (49%, 51796/107361).\n",
+    )
+    .unwrap();
+
+    let mut config = config_for(&root);
+    config.favorites = vec!["steam:440".to_string()];
+    config.play_history.insert("steam:440".to_string(), 1_900_000_000);
+    config.sort_order = "recent".to_string();
+    let mut library = Library::new(config);
+
+    let ffxv = library.by_id("steam:637650").expect("ffxv presente");
+    assert_eq!(ffxv.activity.state, "downloading");
+    assert_eq!(ffxv.activity.percent, Some(49));
+    assert_eq!(ffxv.size_label().as_deref(), Some("80,0 GB"));
+    assert!(ffxv.can_uninstall() || !ffxv.installed);
+
+    let tf2 = library.by_id("steam:440").expect("tf2 presente");
+    assert_eq!(tf2.activity.state, "preparing_shaders");
+    assert_eq!(tf2.activity.percent, Some(49));
+    assert!(tf2.favorite);
+    assert_eq!(library.recent_ids(1), vec!["steam:440".to_string()]);
+    assert_eq!(library.games[0].id, "steam:440", "recentes primeiro");
+
+    let payload = library.refresh_activity();
+    assert_eq!(payload["active"], true);
+    let activities = payload["activities"].as_array().unwrap();
+    let ffxv_activity = activities
+        .iter()
+        .find(|a| a["id"] == "steam:637650")
+        .expect("atividade do ffxv");
+    assert_eq!(ffxv_activity["activity"]["label"], "Baixando… 49%");
+    assert_eq!(ffxv_activity["primary_enabled"], false);
+
+    // Jogar marca "Abrindo…" na hora.
+    library.mark_pending("lutris:far-cry-6", "launching");
+    let payload = library.activity_payload();
+    let far_cry = payload["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == "lutris:far-cry-6")
+        .expect("atividade do far cry")
+        .clone();
+    assert_eq!(far_cry["activity"]["state"], "launching");
 }

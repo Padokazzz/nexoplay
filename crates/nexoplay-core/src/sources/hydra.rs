@@ -9,7 +9,7 @@
 //! executável `hydra` quando presente.
 
 use crate::config::Config;
-use crate::models::{sort_by_title, Game};
+use crate::models::{sort_by_title, Activity, Game};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -107,12 +107,23 @@ pub fn discover(config: &Config) -> Vec<Game> {
                 .any(|k| entry.get(k).and_then(|v| v.as_bool()).unwrap_or(false));
             if let Some(existing) = games.get_mut(&object_id) {
                 existing.installed = existing.installed || downloaded;
-                existing.downloading = existing.downloading || downloading;
+                if downloading && !existing.installed {
+                    existing.set_activity(Activity::new("downloading", None));
+                }
                 continue;
             }
             let mut game = Game::new(format!("hydra:{object_id}"), title, "hydra");
             game.installed = downloaded;
-            game.downloading = downloading && !downloaded;
+            if downloading && !downloaded {
+                let raw = ["downloadProgress", "progress", "percent"]
+                    .iter()
+                    .find_map(|k| entry.get(k).and_then(|v| v.as_f64()));
+                let percent = raw.map(|v| {
+                    let scaled = if v <= 1.0 { v * 100.0 } else { v };
+                    scaled.clamp(0.0, 100.0) as u8
+                });
+                game.set_activity(Activity::new("downloading", percent));
+            }
             // Sem instalador conhecido: baixar é pelo próprio Hydra,
             // a ação primária abre o lançador e o retorno diz isso.
             game.cover = super::text_field(&entry, &["coverImageUrl", "cover"]);
@@ -121,6 +132,12 @@ pub fn discover(config: &Config) -> Vec<Game> {
                 "--launch".to_string(),
                 object_id.clone(),
             ];
+            if game.installed {
+                game.uninstall_command = vec!["hydra".to_string()];
+                game.size_bytes = ["size", "downloadSize", "fileSize"]
+                    .iter()
+                    .find_map(|k| entry.get(k).and_then(|v| v.as_u64()));
+            }
             game.platform = "Hydra".to_string();
             games.insert(object_id, game);
         }

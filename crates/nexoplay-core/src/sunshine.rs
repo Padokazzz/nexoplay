@@ -31,13 +31,15 @@ pub fn find_apps_json(home: &Path) -> Option<PathBuf> {
 }
 
 /// Comando que o Sunshine roda (destacado) para subir o NexoPlay
-/// por cima da Steam, com pequeno atraso e sem duplicar se ele já
-/// estiver rodando.
+/// por cima da Steam, com pequeno atraso. Ele REINICIA o NexoPlay:
+/// uma instância antiga escondida atrás da Steam foi o defeito
+/// real no teste — a guarda "só abre se não estiver rodando"
+/// mantinha justamente a janela escondida.
 pub fn overlay_command(exe: &Path) -> String {
     #[cfg(windows)]
     {
         format!(
-            "cmd /c \"timeout /t 4 /nobreak >nul && start \\\"\\\" \\\"{}\\\"\" rem {MARKER}",
+            "cmd /c \"timeout /t 4 /nobreak >nul && taskkill /IM nexoplay.exe /F >nul 2>&1 & start \\\"\\\" \\\"{}\\\"\" rem {MARKER}",
             exe.display()
         )
     }
@@ -45,18 +47,19 @@ pub fn overlay_command(exe: &Path) -> String {
     {
         let exe = exe.display().to_string().replace('\'', "'\\''");
         format!(
-            "setsid sh -c \"sleep 4; pgrep -x nexoplay >/dev/null || exec '{exe}'\" # {MARKER}"
+            "setsid sh -c \"sleep 4; pkill -x nexoplay; sleep 1; exec '{exe}'\" # {MARKER}"
         )
     }
 }
 
-/// A entrada é nossa? Vale o marcador atual e também a forma
-/// manual antiga (pgrep + nexoplay), para reconhecer e poder
-/// remover o que foi acrescentado na mão.
+/// A entrada é nossa? Vale o marcador atual e também as formas
+/// manuais antigas (pgrep/pkill + nexoplay), para reconhecer e
+/// poder remover o que foi acrescentado na mão.
 fn is_our_entry(entry: &Value) -> bool {
     let Some(text) = entry.as_str() else { return false };
     text.contains(MARKER)
-        || (text.contains("pgrep") && text.to_lowercase().contains("nexoplay"))
+        || ((text.contains("pgrep") || text.contains("pkill"))
+            && text.to_lowercase().contains("nexoplay"))
 }
 
 fn detached_mut(app: &mut Value) -> Option<&mut Vec<Value>> {
@@ -292,6 +295,20 @@ mod tests {
         let missing = path.with_file_name("nao-existe.json");
         assert!(enable(&missing, Path::new("/usr/bin/nexoplay")).is_err());
         assert!(disable(&missing).is_err());
+    }
+
+    #[test]
+    fn comando_reinicia_em_vez_de_travar_na_instancia_antiga() {
+        let command = overlay_command(Path::new("/usr/bin/nexoplay"));
+        assert!(command.contains(MARKER), "{command}");
+        #[cfg(not(windows))]
+        {
+            assert!(command.contains("pkill -x nexoplay"), "{command}");
+            assert!(!command.contains("pgrep"), "sem a guarda antiga: {command}");
+            assert!(command.contains("exec '/usr/bin/nexoplay'"), "{command}");
+        }
+        #[cfg(windows)]
+        assert!(command.contains("taskkill"), "{command}");
     }
 
     #[test]

@@ -41,6 +41,19 @@ test("install envia só o id do jogo", () => {
   assert.deepEqual(route.args(null), { id: "" });
 });
 
+test("atividade, favorito e desinstalar só pelo id", () => {
+  assert.equal(routeFor("/api/activity").command, "get_activity");
+  const fav = routeFor("/api/favorite", { method: "POST" });
+  assert.deepEqual(fav.args({ id: "steam:440", comando: "x" }), { id: "steam:440" });
+  const un = routeFor("/api/uninstall", { method: "POST" });
+  assert.equal(un.command, "uninstall_game");
+  assert.deepEqual(un.args({ id: "steam:440" }), { id: "steam:440", confirmed: false });
+  assert.deepEqual(un.args({ id: "steam:440", confirmed: true, comando: "rm" }), {
+    id: "steam:440",
+    confirmed: true,
+  });
+});
+
 test("bodyOf interpreta JSON e tolera lixo", () => {
   assert.deepEqual(bodyOf({ body: '{"id":"x"}' }), { id: "x" });
   assert.equal(bodyOf({ body: "não-json" }), null);

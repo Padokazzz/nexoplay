@@ -63,6 +63,11 @@ pub fn discover(config: &Config) -> Vec<Game> {
                     vec!["lutris".to_string(), format!("lutris:install/{installer}")];
             }
         }
+        if game.installed {
+            // Sem URI de desinstalação documentada no Lutris:
+            // reserva honesta é abrir o Lutris para confirmar lá.
+            game.uninstall_command = vec!["lutris".to_string()];
+        }
         game.playtime_minutes = (playtime.unwrap_or(0.0) * 60.0) as i64;
         game.last_played = lastplayed.unwrap_or(0);
         game.platform = runner.unwrap_or_else(|| "Lutris".to_string());
