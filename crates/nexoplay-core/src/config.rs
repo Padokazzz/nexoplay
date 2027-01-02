@@ -74,6 +74,10 @@ pub fn config_dir() -> PathBuf {
         }
         home_dir().join(".config").join("nexoplay")
     }
+    #[cfg(target_os = "windows")]
+    {
+        home_dir().join("AppData").join("Roaming").join("nexoplay")
+    }
 }
 
 pub fn config_path() -> PathBuf {
