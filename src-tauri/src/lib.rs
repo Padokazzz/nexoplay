@@ -6,7 +6,7 @@
 //! e nunca monta comando algum.
 
 use nexoplay_core::config::Config;
-use nexoplay_core::gamepad::{NavAction, PadAxis, PadButton, PadMapper};
+use nexoplay_core::gamepad::{NavAction, PadAxis, PadButton, PadMapper, PadPresence};
 use nexoplay_core::launcher;
 use nexoplay_core::library::Library;
 use nexoplay_core::session::{self, SessionEvent, SessionTracker, WatchStrategy};
@@ -359,6 +359,12 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
         let now_ms = |start: Instant| start.elapsed().as_millis() as u64;
         let mut mapper = PadMapper::new();
         let mut trigger_down = (false, false);
+        // O gamepad virtual do Moonlight/Sunshine costuma ser
+        // criado depois que o NexoPlay abriu, e o hotplug do
+        // gilrs nem sempre percebe: sem revarredura, o controle
+        // só funcionava reiniciando a sessão do homelab.
+        let mut presence = PadPresence::new();
+        let mut last_status_check_ms = 0u64;
         let emit = |app: &tauri::AppHandle, actions: Vec<NavAction>| {
             for action in actions {
                 if action == NavAction::Home {
@@ -423,8 +429,46 @@ fn spawn_gamepad_thread(app: tauri::AppHandle) {
                             emit(&app, mapper.axis_changed(axis, value, now));
                         }
                     }
-                    gilrs::EventType::Disconnected => mapper.reset(),
+                    gilrs::EventType::Connected => {
+                        presence.note_hotplug_event(now);
+                        last_status_check_ms = 0;
+                    }
+                    gilrs::EventType::Disconnected => {
+                        mapper.reset();
+                        trigger_down = (false, false);
+                        presence.note_hotplug_event(now);
+                        last_status_check_ms = 0;
+                    }
                     _ => {}
+                }
+            }
+            let now = now_ms(start);
+            // Estado do controle para o indicador da interface,
+            // conferido 2x por segundo e logo após hotplug.
+            if now.saturating_sub(last_status_check_ms) >= 500 {
+                last_status_check_ms = now;
+                if let Some(connected) = presence.observe(gilrs.gamepads().count()) {
+                    let _ = app.emit("gamepad-status", connected);
+                }
+            }
+            // Sem nenhum controle, revarre os dispositivos de
+            // tempos em tempos recriando a leitura: é o que
+            // enxerga o gamepad virtual criado depois da
+            // abertura. Com controle em uso, nunca revarre,
+            // para não derrubar LB/RB/Guide nem duplicar evento.
+            if presence.should_rescan(now) {
+                match gilrs::Gilrs::new() {
+                    Ok(fresh) => {
+                        gilrs = fresh;
+                        mapper.reset();
+                        trigger_down = (false, false);
+                        last_status_check_ms = 0;
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "NexoPlay: revarredura de gamepad falhou: {error}"
+                        );
+                    }
                 }
             }
             emit(&app, mapper.tick(now_ms(start)));

@@ -487,9 +487,24 @@ function handleNavAction(action, source) {
   run();
 }
 
+/* Indicador discreto de controle: aparece quando nenhuma
+   fonte enxerga gamepad e some sozinho quando ele aparece
+   (o virtual do Moonlight pode conectar depois da abertura). */
+let nativePadConnected = null;
+let webPadConnected = false;
+function renderPadStatus() {
+  const el = $("#gamepad-status");
+  if (!el) return;
+  el.hidden = !(nativePadConnected === false && !webPadConnected);
+}
+
 if (window.__TAURI__ && window.__TAURI__.event) {
   window.__TAURI__.event.listen("gamepad-nav", (event) => {
     handleNavAction(event.payload, "native");
+  });
+  window.__TAURI__.event.listen("gamepad-status", (event) => {
+    nativePadConnected = Boolean(event.payload);
+    renderPadStatus();
   });
   // O jogo fechou: a casca já trouxe a janela para a frente;
   // aqui sincroniza e devolve o foco ao card dele.
@@ -506,6 +521,10 @@ if (window.__TAURI__ && window.__TAURI__.event) {
 let padState = {};
 setInterval(() => {
   const pad = navigator.getGamepads && [...navigator.getGamepads()].find(Boolean);
+  if (Boolean(pad) !== webPadConnected) {
+    webPadConnected = Boolean(pad);
+    renderPadStatus();
+  }
   if (!pad) return;
   const pressed = (i) => Boolean(pad.buttons[i] && pad.buttons[i].pressed);
   const edge = (name, down) => {

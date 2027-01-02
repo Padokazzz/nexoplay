@@ -38,6 +38,9 @@ body {
 .sidebar-foot { margin-top: auto; color: var(--muted); font-size: 13px; }
 #library-count { color: var(--text); font-weight: 600; margin-bottom: 8px; }
 .hint { line-height: 1.5; }
+#gamepad-status {
+  color: var(--accent); font-size: 12px; margin-bottom: 8px;
+}
 
 /* Conteúdo */
 #content { flex: 1; padding: 30px 40px 60px; max-width: 1400px; }

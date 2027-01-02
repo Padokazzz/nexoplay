@@ -111,6 +111,74 @@ pub const REPEAT_DELAY_MS: u64 = 400;
 /// Intervalo entre repetições com a direção segurada.
 pub const REPEAT_INTERVAL_MS: u64 = 140;
 
+/// Intervalo da revarredura de gamepads quando nenhum está
+/// conectado. O gamepad virtual do Moonlight/Sunshine pode ser
+/// criado depois que o NexoPlay abriu, e o hotplug nem sempre
+/// avisa (udev/inotify): sem revarrer, o controle só aparece
+/// reiniciando a sessão, que era o defeito relatado.
+pub const RESCAN_INTERVAL_MS: u64 = 3_000;
+
+/// Presença de controle: decide quando revarrer os dispositivos
+/// e quando avisar a interface que o estado mudou (para o
+/// indicador "Controle não detectado"). Tempos injetados.
+#[derive(Debug, Default)]
+pub struct PadPresence {
+    connected: Option<bool>,
+    last_scan_ms: Option<u64>,
+}
+
+impl PadPresence {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registra quantos controles a leitura enxerga agora.
+    /// Devolve `Some(conectado)` só quando o estado muda
+    /// (incluindo a primeira observação), para a interface
+    /// mostrar/esconder o indicador sem repetir aviso.
+    pub fn observe(&mut self, count: usize) -> Option<bool> {
+        let connected = count > 0;
+        if self.connected == Some(connected) {
+            return None;
+        }
+        self.connected = Some(connected);
+        Some(connected)
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.connected == Some(true)
+    }
+
+    /// Deve revarrer os dispositivos agora? Só quando nenhum
+    /// controle está conectado (revarrer com controle em uso
+    /// poderia derrubar eventos) e o intervalo já passou.
+    /// A primeira revarredura espera o intervalo a partir da
+    /// abertura, para não brigar com a leitura inicial.
+    pub fn should_rescan(&mut self, now_ms: u64) -> bool {
+        if self.is_connected() {
+            return false;
+        }
+        match self.last_scan_ms {
+            None => {
+                self.last_scan_ms = Some(now_ms);
+                false
+            }
+            Some(last) if now_ms.saturating_sub(last) >= RESCAN_INTERVAL_MS => {
+                self.last_scan_ms = Some(now_ms);
+                true
+            }
+            Some(_) => false,
+        }
+    }
+
+    /// Evento de conexão/desconexão chegou: a próxima
+    /// observação decide o indicador, e se ficar sem controle
+    /// a revarredura volta a contar do zero.
+    pub fn note_hotplug_event(&mut self, now_ms: u64) {
+        self.last_scan_ms = Some(now_ms);
+    }
+}
+
 /// Estado do controle: quais direções estão seguradas e quando
 /// cada uma deve repetir. Tempos em milissegundos monotônicos,
 /// injetados por quem chama (testável sem relógio real).
@@ -339,6 +407,43 @@ mod tests {
             pad.button_pressed(PadButton::RightBumper, 70),
             vec![NavAction::NextSection]
         );
+    }
+
+    #[test]
+    fn presenca_avisa_so_quando_muda() {
+        let mut presence = PadPresence::new();
+        // Primeira observação já avisa: interface mostra o
+        // indicador se abriu sem controle.
+        assert_eq!(presence.observe(0), Some(false));
+        assert_eq!(presence.observe(0), None);
+        // Controle virtual criado depois da abertura: some o
+        // indicador, uma vez só.
+        assert_eq!(presence.observe(1), Some(true));
+        assert_eq!(presence.observe(2), None);
+        assert!(presence.is_connected());
+        assert_eq!(presence.observe(0), Some(false));
+    }
+
+    #[test]
+    fn revarredura_so_sem_controle_e_no_intervalo() {
+        let mut presence = PadPresence::new();
+        presence.observe(0);
+        // Abertura: espera o intervalo antes da primeira.
+        assert!(!presence.should_rescan(0));
+        assert!(!presence.should_rescan(RESCAN_INTERVAL_MS - 1));
+        assert!(presence.should_rescan(RESCAN_INTERVAL_MS));
+        // Não repete antes do próximo intervalo.
+        assert!(!presence.should_rescan(RESCAN_INTERVAL_MS + 100));
+        assert!(presence.should_rescan(2 * RESCAN_INTERVAL_MS));
+        // Com controle conectado, nunca revarre (não derruba
+        // LB/RB/Guide em uso).
+        presence.observe(1);
+        assert!(!presence.should_rescan(100 * RESCAN_INTERVAL_MS));
+        // Desconectou: volta a revarrer no intervalo.
+        presence.observe(0);
+        presence.note_hotplug_event(100 * RESCAN_INTERVAL_MS);
+        assert!(!presence.should_rescan(100 * RESCAN_INTERVAL_MS + 1));
+        assert!(presence.should_rescan(101 * RESCAN_INTERVAL_MS));
     }
 
     #[test]
