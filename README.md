@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🎮 NexoPlay
+<img src="src-tauri/icons/icon.png" alt="Logo do NexoPlay" width="160">
+
+# NexoPlay
 
 **Uma central de jogos estilo console para Linux, macOS e Windows.**
 
@@ -10,8 +12,10 @@ sem precisar instalar os jogos para vê-los, e abrindo cada um pelo
 lançador de origem. Jogos Steam abrem pela própria Steam, com Proton,
 overlay e Steam Input intactos.
 
-[![CI](https://github.com/Padokazzz/nexoplay/actions/workflows/ci.yml/badge.svg)](https://github.com/Padokazzz/nexoplay/actions/workflows/ci.yml)
+[![CI Tauri](https://github.com/Padokazzz/nexoplay/actions/workflows/tauri.yml/badge.svg)](https://github.com/Padokazzz/nexoplay/actions/workflows/tauri.yml)
 [![Licença: MIT](https://img.shields.io/badge/licença-MIT-red.svg)](LICENSE)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB.svg)](https://tauri.app/)
+[![Rust](https://img.shields.io/badge/Rust-núcleo-orange.svg)](https://www.rust-lang.org/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Sem dependências](https://img.shields.io/badge/dependências-nenhuma-brightgreen.svg)](#por-que-ele-é-leve)
 
@@ -26,10 +30,10 @@ overlay e Steam Input intactos.
 > do app.
 
 
-## Etapa 2: base Tauri multiplataforma (em desenvolvimento)
+## Etapa 2: base Tauri multiplataforma
 
 A v0.1.0 (Python, só biblioteca padrão) é a prova de conceito. A base
-definitiva, em desenvolvimento na branch `feat/tauri-base`, é
+definitiva, já integrada à `main`, é
 **Tauri**: interface web moderna e fluida com núcleo em Rust, leve o
 bastante para PC modesto e multiplataforma de verdade — Nobara e
 outras distros Linux, macOS e Windows, com caminhos e comandos de
@@ -217,6 +221,8 @@ e merge para `main`. Releases são gerados por
 
 ## Roadmap
 
+- [x] Base Tauri multiplataforma com núcleo Rust (etapa 2)
+- [x] CI em Linux, macOS e Windows
 - [ ] Capas locais para ROMs e jogos sem arte
 - [ ] Registro automático de jogos não-Steam na Steam
 - [ ] Temas e grade configurável
